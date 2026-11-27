@@ -8,6 +8,8 @@
 
 A read-only daycare helper userscript for [Poke'Catch](https://pokecatch-online.app/).
 
+**English** · [简体中文](README.zh-CN.md)
+
 <br>
 
 [![Install Egg Stargazing](https://img.shields.io/badge/Install-Egg%20Stargazing-f4c430?style=for-the-badge&logo=tampermonkey&logoColor=f4c430&labelColor=1c2030)](https://raw.githubusercontent.com/SeaL773/pokecatch-egg-stargazing/main/pokecatch-egg-stargazing.user.js)
@@ -16,6 +18,12 @@ A read-only daycare helper userscript for [Poke'Catch](https://pokecatch-online.
 ![Violentmonkey](https://img.shields.io/badge/Violentmonkey-supported-45c4d9?style=flat-square)
 ![Save](https://img.shields.io/badge/save-read--only-8b7be8?style=flat-square)
 [![License](https://img.shields.io/github/license/SeaL773/pokecatch-egg-stargazing?style=flat-square&color=6b7594)](LICENSE)
+
+<br>
+
+<img src="docs/panel-en.png" width="344" alt="Egg Stargazing panel: incubator, next egg, next shiny, and the next 60 eggs">
+
+<sub>Demo daycare: Ditto and a shiny Charizard.</sub>
 
 </div>
 

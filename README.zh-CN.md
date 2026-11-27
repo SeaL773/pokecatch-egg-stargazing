@@ -1,0 +1,104 @@
+<div align="center">
+
+<img src="https://pokecatch-online.app/assets/items/mystery-egg.png" width="88" alt="神秘蛋">
+
+# 孵蛋观星
+
+**蛋还没生出来，就知道哪颗会孵出异色。**
+
+[Poke'Catch](https://pokecatch-online.app/) 培育屋助手油猴脚本。只读，不改存档。
+
+[English](README.md) · **简体中文**
+
+<br>
+
+[![安装孵蛋观星](https://img.shields.io/badge/%E5%AE%89%E8%A3%85-%E5%AD%B5%E8%9B%8B%E8%A7%82%E6%98%9F-f4c430?style=for-the-badge&logo=tampermonkey&logoColor=f4c430&labelColor=1c2030)](https://raw.githubusercontent.com/SeaL773/pokecatch-egg-stargazing/main/pokecatch-egg-stargazing.user.js)
+
+![Tampermonkey](https://img.shields.io/badge/Tampermonkey-%E6%94%AF%E6%8C%81-45c4d9?style=flat-square)
+![Violentmonkey](https://img.shields.io/badge/Violentmonkey-%E6%94%AF%E6%8C%81-45c4d9?style=flat-square)
+![存档只读](https://img.shields.io/badge/%E5%AD%98%E6%A1%A3-%E5%8F%AA%E8%AF%BB-8b7be8?style=flat-square)
+[![License](https://img.shields.io/github/license/SeaL773/pokecatch-egg-stargazing?style=flat-square&color=6b7594)](LICENSE)
+
+<br>
+
+<img src="docs/panel-zh.png" width="344" alt="孵蛋观星面板：孵化器、下一颗、下一只异色和接下来 60 颗蛋">
+
+<sub>演示：培育屋里放了百变怪和异色喷火龙。</sub>
+
+</div>
+
+---
+
+## 安装
+
+1. 先装一个油猴管理器：[Tampermonkey](https://www.tampermonkey.net/) 或 [Violentmonkey](https://violentmonkey.github.io/)。
+2. 点击 **[安装孵蛋观星](https://raw.githubusercontent.com/SeaL773/pokecatch-egg-stargazing/main/pokecatch-egg-stargazing.user.js)**，在管理器弹出的页面里确认安装。
+3. 打开 [Poke'Catch](https://pokecatch-online.app/)，右下角会出现一个蛋形按钮。
+
+之后的更新由管理器自动拉取。
+
+> [!TIP]
+> Chrome 或 Edge 装完没反应的话，打开扩展的详情页，开启 **允许用户脚本**（Allow User Scripts）。
+
+## 面板内容
+
+| 区域 | 显示 |
+| --- | --- |
+| **孵化器** | 孵化器里的每颗蛋：会孵出什么、蛋号、是不是异色、还剩多久。 |
+| **下一颗** | 培育屋要生的下一颗蛋、里面是什么宝可梦、由哪只父母生。 |
+| **下一只异色** | 按现在的培育屋配置，下一颗异色蛋是几号、还要再生几颗。 |
+| **接下来 60 颗** | 之后 60 个蛋号的格子，按异色档位上色。带星标的蛋按现在的配置就会出异色。 |
+
+孵化器里有异色蛋时，右下角的蛋形按钮会亮起星标。拖动标题栏可以移动面板，顶栏可以在 **中** 和 **EN** 之间切换。
+
+## 异色档位
+
+格子和下方汇总栏都用这套颜色：
+
+| 档位 | 骰值低于 | 什么情况下是异色 |
+| --- | :---: | --- |
+| ![必中](https://img.shields.io/badge/%E5%BF%85%E4%B8%AD-f4c430?style=flat-square) | 1/512 | 不管父母是谁都是异色。 |
+| ![喂果](https://img.shields.io/badge/%E5%96%82%E6%9E%9C-8b7be8?style=flat-square) | 1/256 | 百变怪吃了靛莓果。 |
+| ![异色父母](https://img.shields.io/badge/%E5%BC%82%E8%89%B2%E7%88%B6%E6%AF%8D-45c4d9?style=flat-square) | 1/16 | 生这颗蛋的父母是异色。异色百变怪不算。 |
+| ![父母+果](https://img.shields.io/badge/%E7%88%B6%E6%AF%8D%2B%E6%9E%9C-%20-45c4d9?style=flat-square&labelColor=8b7be8) | 1/8 | 异色父母 **加上** 靛莓果。 |
+
+汇总栏列出每个档位接下来的三个蛋号，方便提前规划。
+
+## 原理
+
+Poke'Catch 生蛋不用 `Math.random()`。每颗蛋都有一个递增的编号 `k`，结局由你的训练家 ID 和这个编号算出的确定性哈希决定：
+
+```text
+roll   = hash(trainer | "egg" | k | 0)    roll < rate 就是异色
+parent = hash(trainer | "egg" | k | 1)    决定第 k 颗蛋由培育屋里哪只宝可梦生
+
+rate   = 1/512                            基础概率
+       = 1/16                             生蛋的父母是异色
+       x 2                                百变怪的靛莓果次数还没用完
+```
+
+结果只取决于你是谁、这颗蛋排到几号，所以脚本在本地重放同一个哈希就能往后看。孵出的种类是生蛋父母往回推到你已解锁地区里最早的进化前形态，和游戏的算法一致。
+
+**规划技巧：** 百变怪永远不会是生蛋的那一方。把一只异色宝可梦和百变怪放在一起，所有蛋都由它来生，于是每个「异色父母」蛋号都必出异色。
+
+## 隐私
+
+- **只读。** 从 `localStorage` 读取存档，从不写入。
+- **只用自己的键。** 面板语言、位置、开关状态和缓存的名字列表存在 `eggq-*` 键下。
+- **不连第三方。** 宝可梦名字取自游戏站点自己的语言包。没有统计，没有外部请求。
+- **范围受限。** `@grant none`，只在 `pokecatch-online.app` 和 `pokecatch-online.pages.dev` 上运行。
+
+## 说明
+
+- 预测沿用游戏当前的培育屋规则。如果游戏更新后数字对不上，请[提 issue](https://github.com/SeaL773/pokecatch-egg-stargazing/issues)。
+- 旧版本游戏生的蛋，按它们当时的规则判断。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 [SeaL773](https://github.com/SeaL773)
+
+---
+
+<div align="center">
+<sub>作者 <a href="https://github.com/SeaL773">SeaL773</a>。与 Poke'Catch、任天堂、Game Freak 及 The Pokémon Company 无关。</sub>
+</div>
