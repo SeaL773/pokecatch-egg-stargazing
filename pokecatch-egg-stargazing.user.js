@@ -2,7 +2,7 @@
 // @name         Egg Stargazing
 // @name:zh-CN   孵蛋观星
 // @namespace    seal.pokecatch.shinyegg
-// @version      1.3.2
+// @version      1.3.3
 // @description  Poke'Catch daycare helper: see which eggs will hatch shiny and what Pokémon is inside. Read-only.
 // @description:zh-CN  Poke'Catch 培育屋助手：提前算出每颗蛋是不是异色、会孵出什么宝可梦。只读，不改存档。
 // @license      MIT
@@ -292,7 +292,23 @@
   const body = panel.querySelector('.eq-body');
 
   const OPEN_KEY = 'eggq-open', POS_KEY = 'eggq-pos3';
-  const setOpen = (on) => { panel.classList.toggle('eq-open', on); localStorage.setItem(OPEN_KEY, on ? '1' : '0'); if (on) render(true); };
+  // Keep a dragged panel inside the window (it can end up off-screen after the window shrinks)
+  const keepOnScreen = () => {
+    if (!panel.style.left) return;
+    const w = panel.offsetWidth || 344, h = panel.offsetHeight || 200;
+    const x = Math.max(0, Math.min(innerWidth - w, parseFloat(panel.style.left) || 0));
+    const y = Math.max(0, Math.min(innerHeight - Math.min(h, 120), parseFloat(panel.style.top) || 0));
+    Object.assign(panel.style, { left: x + 'px', top: y + 'px' });
+  };
+  // Whichever Poke'Catch panel was used last sits on top
+  const toFront = () => { window.__pcZ = (window.__pcZ || 100000) + 1; panel.style.zIndex = window.__pcZ; };
+  addEventListener('resize', keepOnScreen);
+  panel.addEventListener('mousedown', toFront);
+  const setOpen = (on) => {
+    panel.classList.toggle('eq-open', on);
+    localStorage.setItem(OPEN_KEY, on ? '1' : '0');
+    if (on) { toFront(); render(true); keepOnScreen(); }
+  };
   btn.onclick = () => setOpen(!panel.classList.contains('eq-open'));
   panel.querySelector('[data-x]').onclick = () => setOpen(false);
   panel.querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => {
