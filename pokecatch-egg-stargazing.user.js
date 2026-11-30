@@ -2,7 +2,7 @@
 // @name         Egg Stargazing
 // @name:zh-CN   孵蛋观星
 // @namespace    seal.pokecatch.shinyegg
-// @version      1.3.5
+// @version      1.3.6
 // @description  Poke'Catch daycare helper: see which eggs will hatch shiny and what Pokémon is inside. Read-only.
 // @description:zh-CN  Poke'Catch 培育屋助手：提前算出每颗蛋是不是异色、会孵出什么宝可梦。只读，不改存档。
 // @license      MIT
@@ -12,6 +12,7 @@
 // @icon         https://pokecatch-online.app/assets/items/mystery-egg.png
 // @grant        none
 // @run-at       document-start
+// @noframes
 // @homepageURL  https://github.com/SeaL773/pokecatch-egg-stargazing
 // @supportURL   https://github.com/SeaL773/pokecatch-egg-stargazing/issues
 // @downloadURL  https://raw.githubusercontent.com/SeaL773/pokecatch-egg-stargazing/main/pokecatch-egg-stargazing.user.js
@@ -20,52 +21,68 @@
 
 (function runOnVerifiedBuild(start) {
   'use strict';
-  // Only activate at the insertion of the verified main script, before it executes.
+  // Start only when the verified main script is inserted, before it executes.
   // BUILD and URL are deployment identifiers, not a digest of the response bytes.
   const BUILD = 'aca998a5ea';
   const MAIN = 'https://pokecatch-online.app/bundle/app.355cbfe644.js';
+  const GAME_ORIGIN = 'https://pokecatch-online.app';
+  // Covers slow CSS, vendor and language downloads plus boot.js's bounded waits.
+  const MAX_WAIT_MS = 180000;
+  if (location.origin !== GAME_ORIGIN) return; // pages.dev only redirects to the game origin.
   const mainURL = (node) => {
-    if (node.nodeType !== 1 || node.tagName !== 'SCRIPT' || !node.src) return null;
+    const raw = node.tagName === 'SCRIPT' ? node.src
+      : node.tagName === 'LINK' && node.rel === 'preload' && node.as === 'script' ? node.href : '';
+    if (!raw) return null;
     try {
-      const url = new URL(node.src);
+      const url = new URL(raw);
       return /^\/bundle\/app(?:[.-][^/]*)?\.js$/.test(url.pathname) ? url : null;
     } catch { return null; }
   };
+  const verified = (url, script) => window.BUILD === BUILD &&
+    (url.href === MAIN || (script && url.href === MAIN + '?r=' + BUILD));
   const warn = () => console.warn('[Egg Stargazing / 孵蛋观星] 已停用：游戏构建未验证、加载超时或脚本启动过晚。请更新插件并刷新。Disabled: unverified game build, load timeout or late injection. Update the userscript and reload.');
-  if (location.origin !== 'https://pokecatch-online.app' || document.readyState !== 'loading' ||
-      [...document.scripts].some(mainURL)) { warn(); return; }
+  if (document.readyState !== 'loading' || [...document.scripts].some(mainURL)) { warn(); return; }
 
   let settled = false;
+  let observer = null;
+  let deadline = 0;
   const finish = (allowed) => {
     if (settled) return;
     settled = true;
-    observer.disconnect();
+    if (observer) observer.disconnect();
     clearTimeout(deadline);
     if (allowed) start(); else warn();
   };
-  const observer = new MutationObserver((records) => {
-    const scripts = new Set();
-    for (const record of records) {
-      if (record.type === 'attributes') scripts.add(record.target);
-      else for (const node of record.addedNodes) {
-        if (node.nodeType !== 1) continue;
-        if (node.tagName === 'SCRIPT') scripts.add(node);
-        node.querySelectorAll('script[src]').forEach((script) => scripts.add(script));
-      }
-    }
+  // Returns true once a verdict has been reached.
+  const inspect = (nodes) => {
     let found = false;
-    for (const script of scripts) {
-      if (!script.isConnected) continue;
-      const url = mainURL(script);
+    for (const node of nodes) {
+      if (!node.isConnected) continue;
+      const url = mainURL(node);
       if (!url) continue;
-      if (found || window.BUILD !== BUILD ||
-          (url.href !== MAIN && url.href !== MAIN + '?r=' + BUILD)) { finish(false); return; }
-      found = true;
+      const script = node.tagName === 'SCRIPT';
+      if (!verified(url, script) || (script && found)) { finish(false); return true; }
+      if (script) found = true;
     }
     if (found) finish(true);
+    return found;
+  };
+  // A userscript-manager start after boot.js but before the main script is still early enough.
+  if (inspect(document.querySelectorAll('link[rel="preload"][as="script"]'))) return;
+  observer = new MutationObserver((records) => {
+    const nodes = new Set();
+    for (const record of records) {
+      if (record.type === 'attributes') nodes.add(record.target);
+      else for (const node of record.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        nodes.add(node);
+        node.querySelectorAll('script[src], link[rel="preload"][as="script"]').forEach((child) => nodes.add(child));
+      }
+    }
+    inspect(nodes);
   });
-  const deadline = setTimeout(() => finish(false), 30000);
-  observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+  deadline = setTimeout(() => finish(false), MAX_WAIT_MS);
+  observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'href', 'rel', 'as'] });
 })(function () {
   'use strict';
   if (window.__eggQuery) return;
