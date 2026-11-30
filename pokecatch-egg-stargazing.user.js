@@ -2,7 +2,7 @@
 // @name         Egg Stargazing
 // @name:zh-CN   孵蛋观星
 // @namespace    seal.pokecatch.shinyegg
-// @version      1.3.6
+// @version      1.3.7
 // @description  Poke'Catch daycare helper: see which eggs will hatch shiny and what Pokémon is inside. Read-only.
 // @description:zh-CN  Poke'Catch 培育屋助手：提前算出每颗蛋是不是异色、会孵出什么宝可梦。只读，不改存档。
 // @license      MIT
@@ -41,17 +41,21 @@
   const verified = (url, script) => window.BUILD === BUILD &&
     (url.href === MAIN || (script && url.href === MAIN + '?r=' + BUILD));
   const warn = () => console.warn('[Egg Stargazing / 孵蛋观星] 已停用：游戏构建未验证、加载超时或脚本启动过晚。请更新插件并刷新。Disabled: unverified game build, load timeout or late injection. Update the userscript and reload.');
-  if (document.readyState !== 'loading' || [...document.scripts].some(mainURL)) { warn(); return; }
+  if ([...document.scripts].some(mainURL)) { warn(); return; }
 
   let settled = false;
   let observer = null;
   let deadline = 0;
-  const finish = (allowed) => {
+  const finish = (allowed, quiet) => {
     if (settled) return;
     settled = true;
     if (observer) observer.disconnect();
     clearTimeout(deadline);
-    if (allowed) start(); else warn();
+    if (allowed) start(); else if (!quiet) warn();
+  };
+  // Pages without the game's boot script (such as /privacy) are not the game: stop quietly.
+  const checkGamePage = () => {
+    if (window.BUILD === undefined && !document.querySelector('script[src*="/boot.js"]')) finish(false, true);
   };
   // Returns true once a verdict has been reached.
   const inspect = (nodes) => {
@@ -83,6 +87,8 @@
   });
   deadline = setTimeout(() => finish(false), MAX_WAIT_MS);
   observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'href', 'rel', 'as'] });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', checkGamePage, { once: true });
+  else checkGamePage();
 })(function () {
   'use strict';
   if (window.__eggQuery) return;
@@ -336,7 +342,7 @@
 #eq-panel .eq-c.eq-t0,#eq-panel .eq-c.eq-t1,#eq-panel .eq-c.eq-t2,#eq-panel .eq-c.eq-t3{color:#141826}
 #eq-panel .eq-c.eq-cur{outline:1px solid #eef1f8;outline-offset:1px}
 #eq-panel .eq-c.eq-now::after{content:"";position:absolute;top:-5px;right:-4px;width:11px;height:11px;background:url(assets/ui/sparkle.svg) center/contain no-repeat}
-#eq-panel .eq-key{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+#eq-panel .eq-key{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;gap:6px;margin-top:10px}
 #eq-panel .eq-tile{min-width:0}
 #eq-panel .eq-tn{display:flex;align-items:center;gap:4px;font-size:12px;color:#c3c9d8;white-space:nowrap}
 #eq-panel .eq-sw{width:9px;height:9px;border-radius:2px;flex:none}
