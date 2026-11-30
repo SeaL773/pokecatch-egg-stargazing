@@ -87,11 +87,14 @@ Because the outcome depends only on who you are and which number the egg gets, t
 - **Own keys only.** Stores panel language, position, open state, and a cached name list under `eggq-*` keys.
 - **No third parties.** Pokémon names come from the game's own language files on the same site. No analytics, no external requests.
 - **Scoped.** `@grant none`, and it only runs on `pokecatch-online.app` and `pokecatch-online.pages.dev`.
+- **Native browser functions unchanged.** Does not replace browser functions or alter the game's checks.
 
 ## Notes
 
 - Predictions mirror the game's current daycare rules. If a game update changes them and the numbers stop matching, please [open an issue](https://github.com/SeaL773/pokecatch-egg-stargazing/issues).
 - Eggs laid by older game versions are checked with the rules they were laid under.
+- Since v1.3.4, the button and panel mount inside the game's existing `#app`, not directly under `body` or `html`. If the game container is not ready, the script waits for it and stops observing once mounted.
+- The game may record extensions or userscripts. This integration does not guarantee that the script will go unrecorded, and does not modify telemetry, clear prior records, or change save data.
 
 ## License
 

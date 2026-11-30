@@ -2,7 +2,7 @@
 // @name         Egg Stargazing
 // @name:zh-CN   孵蛋观星
 // @namespace    seal.pokecatch.shinyegg
-// @version      1.3.3
+// @version      1.3.4
 // @description  Poke'Catch daycare helper: see which eggs will hatch shiny and what Pokémon is inside. Read-only.
 // @description:zh-CN  Poke'Catch 培育屋助手：提前算出每颗蛋是不是异色、会孵出什么宝可梦。只读，不改存档。
 // @license      MIT
@@ -140,11 +140,11 @@
       if (c && Object.keys(c).length > 100) { names[lang] = (id) => c[id]; return Promise.resolve(); }
     } catch {}
     if (loading[lang]) return loading[lang];
+    const srcs = [...document.scripts].map((s) => s.src);
+    const boot = srcs.find((s) => /boot\.js/.test(s));
+    const app = srcs.find((s) => /bundle\/app\./.test(s));
+    if (!boot || !app) return Promise.resolve();   // bundles may arrive after the app container
     return (loading[lang] = (async () => {
-      const srcs = [...document.scripts].map((s) => s.src);
-      const boot = srcs.find((s) => /boot\.js/.test(s));
-      const app = srcs.find((s) => /bundle\/app\./.test(s));
-      if (!boot || !app) return;
       const bt = await fetch(boot).then((r) => r.text());
       const file = (bt.match(new RegExp(`lang-${key.replace('-', '\\-')}\\.[0-9a-f]+\\.js`)) || [])[0];
       if (!file) return;
@@ -288,7 +288,6 @@
   panel.innerHTML = `<div class="eq-head"><img src="${ICON.egg}" alt=""><span class="eq-title"></span>
 <button data-l="zh">中</button><button data-l="en">EN</button><button class="eq-x" data-x aria-label="close">✕</button></div>
 <div class="eq-body"></div>`;
-  document.body.append(btn, panel);
   const body = panel.querySelector('.eq-body');
 
   const OPEN_KEY = 'eggq-open', POS_KEY = 'eggq-pos3';
@@ -351,7 +350,7 @@
     const t = T();
     panel.querySelector('.eq-title').textContent = t.title;
     panel.querySelectorAll('[data-l]').forEach((b) => b.classList.toggle('eq-on', b.dataset.l === lang));
-    if (!names[lang]) loadNames(lang).then(() => render(true));
+    if (!names[lang]) loadNames(lang).then(() => { if (names[lang]) render(true); });
 
     let html;
     if (!st) html = `<div class="eq-sec eq-empty">${t.noSave}</div>`;
@@ -402,7 +401,19 @@
     if (force || html !== lastHtml) { body.innerHTML = html; lastHtml = html; hydrate(body); }
   }
 
-  setInterval(() => render(false), 3000);
-  loadNames(lang);
-  if (localStorage.getItem(OPEN_KEY) === '1') setOpen(true); else render(false);
+  function mount() {
+    const app = document.getElementById('app');
+    if (!app) return false;
+    app.append(btn, panel);
+    setInterval(() => render(false), 3000);
+    loadNames(lang);
+    if (localStorage.getItem(OPEN_KEY) === '1') setOpen(true); else render(false);
+    return true;
+  }
+  if (!mount()) {
+    const observer = new MutationObserver(() => {
+      if (mount()) observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true });
+  }
 })();
