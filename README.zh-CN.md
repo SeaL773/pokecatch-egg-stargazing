@@ -33,7 +33,7 @@
 
 1. 先装一个油猴管理器：[Tampermonkey](https://www.tampermonkey.net/) 或 [Violentmonkey](https://violentmonkey.github.io/)。
 2. 点击 **[安装孵蛋观星](https://raw.githubusercontent.com/SeaL773/pokecatch-egg-stargazing/main/pokecatch-egg-stargazing.user.js)**，在管理器弹出的页面里确认安装。
-3. 打开 [Poke'Catch](https://pokecatch-online.app/)，右下角会出现一个蛋形按钮。
+3. 打开 [Poke'Catch](https://pokecatch-online.app/)，**安装或更新后请刷新页面**。只有版本检查通过后，右下角才会出现蛋形按钮。
 
 之后的更新由管理器自动拉取。
 
@@ -91,9 +91,12 @@ rate   = 1/512                            基础概率
 
 ## 说明
 
-- 预测沿用游戏当前的培育屋规则。如果游戏更新后数字对不上，请[提 issue](https://github.com/SeaL773/pokecatch-egg-stargazing/issues)。
+- **v1.3.5 版本保护。** 脚本在 `document-start` 启动，用 `MutationObserver` 等待实际的外部主脚本插入，最多等 30 秒。仅对已验证的游戏 **v0.5.191** 启用：`window.BUILD === 'aca998a5ea'`，且主脚本为 `https://pokecatch-online.app/bundle/app.355cbfe644.js`（无查询参数或仅 `?r=aca998a5ea`）。通过前不创建插件全局变量、不访问存储、不显示界面。
+- **无法确认就停用。** 启动时主脚本已存在（注入过晚）、构建标识缺失或不匹配、主脚本 URL 未知或等待超时，都会保持停用：不显示按钮或面板，仅在控制台输出中英双语警告说明原因。安装后请刷新；游戏后续更新需要脚本适配，没有手动放行开关。版本检查不发起网络请求，也不缓存版本。
+- **只核对元数据，不验证响应内容。** 检查的是构建标识和脚本 URL/哈希元数据，不对实际执行的响应字节做密码学验证。如果服务端替换内容却保留相同文件名和 `BUILD`，无法检测。
+- 预测沿用已验证游戏版本的培育屋规则。如果数字对不上，请[提 issue](https://github.com/SeaL773/pokecatch-egg-stargazing/issues)。
 - 旧版本游戏生的蛋，按它们当时的规则判断。
-- 自 v1.3.4 起，按钮和面板挂载在游戏已有的 `#app` 内，不直接添加到 `body` 或 `html` 下。游戏容器尚未就绪时会等待，挂载后即停止监听。
+- 版本检查通过后，按钮和面板挂载在游戏已有的 `#app` 内，不直接添加到 `body` 或 `html` 下（自 v1.3.4 起）。游戏容器尚未就绪时会等待，挂载后即停止监听。
 - 游戏可能记录扩展或用户脚本。此集成方式不保证脚本不会被记录，也不会修改遥测、清除既有记录或更改存档数据。
 
 ## 许可证

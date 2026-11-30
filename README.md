@@ -33,7 +33,7 @@ A read-only daycare helper userscript for [Poke'Catch](https://pokecatch-online.
 
 1. Get a userscript manager: [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/).
 2. Click **[Install Egg Stargazing](https://raw.githubusercontent.com/SeaL773/pokecatch-egg-stargazing/main/pokecatch-egg-stargazing.user.js)** and confirm in the page your manager opens.
-3. Open [Poke'Catch](https://pokecatch-online.app/). An egg button appears in the bottom-right corner.
+3. Open [Poke'Catch](https://pokecatch-online.app/) and **refresh after installing or updating**. The egg button appears in the bottom-right corner only after the build check passes.
 
 Updates arrive automatically through your manager.
 
@@ -91,9 +91,12 @@ Because the outcome depends only on who you are and which number the egg gets, t
 
 ## Notes
 
-- Predictions mirror the game's current daycare rules. If a game update changes them and the numbers stop matching, please [open an issue](https://github.com/SeaL773/pokecatch-egg-stargazing/issues).
+- **v1.3.5 build guard.** At `document-start`, the script uses a `MutationObserver` to wait up to 30 seconds for the actual external main script to be inserted. It enables only for verified game **v0.5.191**: `window.BUILD === 'aca998a5ea'` and `https://pokecatch-online.app/bundle/app.355cbfe644.js` (no query or `?r=aca998a5ea`). Until then, it creates no plugin globals, accesses no storage, and shows no UI.
+- **Unknown means disabled.** An already-present main script (late injection), missing or mismatched build, unknown script URL, or timeout leaves the helper disabled: no button or panel, only a bilingual console warning explaining why. Refresh after installation; future game builds require a compatible script update, not a manual override. The guard makes no network requests and keeps no version cache.
+- **Metadata check, not content verification.** The guard checks the build and script URL/hash metadata, not the executed response bytes cryptographically. Server-side changes that retain the same filename and `BUILD` cannot be detected.
+- Predictions mirror the verified game's daycare rules. If the numbers do not match, please [open an issue](https://github.com/SeaL773/pokecatch-egg-stargazing/issues).
 - Eggs laid by older game versions are checked with the rules they were laid under.
-- Since v1.3.4, the button and panel mount inside the game's existing `#app`, not directly under `body` or `html`. If the game container is not ready, the script waits for it and stops observing once mounted.
+- After the build check passes, the button and panel mount inside the game's existing `#app`, not directly under `body` or `html` (since v1.3.4). If the game container is not ready, the script waits for it and stops observing once mounted.
 - The game may record extensions or userscripts. This integration does not guarantee that the script will go unrecorded, and does not modify telemetry, clear prior records, or change save data.
 
 ## License
