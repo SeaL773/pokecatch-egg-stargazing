@@ -5,15 +5,17 @@ import vm from 'node:vm';
 
 const source = readFileSync(new URL('../pokecatch-egg-stargazing.user.js', import.meta.url), 'utf8');
 const core = source.slice(source.indexOf('  // ---------- Game data'), source.indexOf('  // ---------- Pokémon names,'));
-function fixture(mons, linked = false) {
+function fixture(mons, linked = false, patch = () => {}, stored = {}) {
   const save = { trainer: { since: 1, id: 2 }, mons: [], pension: { mons: mons.map(mon => ({ mon })), laid: 5, bx: 1 } };
-  const values = new Map([['gachamon-save-v1', JSON.stringify(save)]]);
+  patch(save);
+  const values = new Map([['gachamon-save-v1', JSON.stringify(save)], ...Object.entries(stored)]);
   if (linked) values.set('pokecatch-cloud-user', 'test');
   const ctx = vm.createContext({ addEventListener() {}, localStorage: {
     getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value),
   } });
   vm.runInContext(core, ctx);
-  return { run: code => vm.runInContext(code, ctx), values };
+  // A bounded run turns an endless loop into a failure instead of a hung test
+  return { run: code => vm.runInContext(code, ctx, { timeout: 2000 }), values };
 }
 test('only the first saved Ditto is the breeder; a second Ditto can lay Ditto eggs', () => {
   const g = fixture([{ id: 132, uid: 'first' }, { id: 132, uid: 'second', shiny: true }]);
@@ -42,4 +44,48 @@ test('server results still override local predictions and linked unsettled eggs 
   const before = g.values.get('gachamon-save-v1');
   g.run('read(); willBeShiny(st, 5); speciesOf(st, 132)');
   assert.equal(g.values.get('gachamon-save-v1'), before);
+});
+test('malformed save entries are dropped before they reach the panel or its loops', () => {
+  const g = fixture([{ id: '6" onerror="x' }, { id: 6, uid: 'ok' }, null], false, (s) => {
+    s.pension.eggs = [{ id: '1" onerror="x', k: 1 }, { id: 25, k: '<img src=x onerror=alert(1)>' }, null];
+    s.pension.laid = 2 ** 60;
+    s.stats = { hatched: 4 };
+    Object.assign(s, { travel: { to: 5 }, link: { to: '__proto__' }, mons: 'x', under: { slots: {} }, mktOut: 7 });
+  });
+  g.run('var st = read()');
+  assert.deepEqual(Array.from(g.run('st.eggs'), e => e.id), [25]);
+  assert.deepEqual(Array.from(g.run('st.parents'), m => m.uid), ['ok']);
+  assert.equal(g.run('st.next'), 7);   // hatched plus every saved egg entry, as the game counts them
+  assert.equal(g.run('st.isOpen(25)'), true);
+  assert.doesNotThrow(() => g.run('checkSamples(st)'));
+  assert.deepEqual(Array.from(g.run(`findNext(st, () => false, 1, ${Number.MAX_SAFE_INTEGER - 5}, 100)`)), []);
+});
+test('the check log keeps one cap: other trainers go first, and malformed rows are dropped', () => {
+  const by = { 'other:1': {}, '1:2': { bad: { k: '<img>', id: 25, at: 1 } } };
+  for (let i = 0; i < 4990; i++) by['other:1']['o' + i] = { k: i, id: 25, g: 0, p: 0, s: 0, at: i };
+  for (let i = 0; i < 20; i++) by['1:2']['m' + i] = { k: i, id: 25, g: 0, p: i < 5 ? 1 : 0, s: 0, at: 10000 + i };
+  const g = fixture([{ id: 6 }], true, (s) => { s.mons = [{ id: 6, uid: 'new', ek: 9, es: 1, esp: 0 }]; },
+    { 'eggq-check': JSON.stringify({ v: 1, by }) });
+  g.run('checkSamples(read())');
+  const log = JSON.parse(g.values.get('eggq-check'));
+  assert.equal(Object.keys(log.by['other:1']).length, 4979);
+  assert.equal(Object.keys(log.by['1:2']).length, 21);
+  assert.equal(log.by['1:2'].bad, undefined);
+  assert.equal(log.by['other:1'].o0, undefined); assert.ok(log.by['other:1'].o11);
+});
+test('names: language files are fetched only from the game origin, even when caching fails', async () => {
+  const names = source.slice(source.indexOf('  // ---------- Pokémon names,'), source.indexOf('  // ---------- Static sprites'));
+  for (const [file, fetches] of [['https://evil.example/bundle/lang-en.1.js', 0], ['https://pokecatch-online.app/bundle/lang-en.1.js', 1]]) {
+    const fetched = [];
+    const ctx = vm.createContext({
+      URL, window: { LANG_FILES: { en: [file] } },
+      location: { href: 'https://pokecatch-online.app/', origin: 'https://pokecatch-online.app' },
+      localStorage: { getItem: () => null, setItem: () => { throw new Error('quota'); } },
+      fetch: async (url) => { fetched.push(url); return { text: async () => 'pokemon:{25:["Pikachu"]}' }; },
+    });
+    vm.runInContext(names, ctx);
+    await vm.runInContext('loadNames("en")', ctx);
+    assert.equal(fetched.length, fetches);
+    assert.equal(vm.runInContext('names.en?.(25)', ctx), fetches ? 'Pikachu' : undefined);
+  }
 });

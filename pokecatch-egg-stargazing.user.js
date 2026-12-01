@@ -2,7 +2,7 @@
 // @name         Egg Stargazing
 // @name:zh-CN   孵蛋观星
 // @namespace    seal.pokecatch.shinyegg
-// @version      1.4.2
+// @version      1.4.3
 // @description  Poke'Catch daycare helper: see which eggs will hatch shiny and what Pokémon is inside. Read-only.
 // @description:zh-CN  Poke'Catch 培育屋助手：提前算出每颗蛋是不是异色、会孵出什么宝可梦。只读，不改存档。
 // @license      MIT
@@ -114,6 +114,10 @@
   const ICON = { egg: 'assets/items/mystery-egg.png', sparkle: 'assets/ui/sparkle.svg' };
   const TIER_MAX = [BASE, BASE * BERRY, PARENT, PARENT * BERRY, Infinity];
   const tierOf = (v) => TIER_MAX.findIndex((m) => v < m);
+  // Save fields are untrusted (imports, other tools): ids and egg numbers end up in markup and loops
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const isId = (v) => Number.isInteger(v) && v > 0;
+  const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
   const GRID = 60;
 
   const TEXT = {
@@ -187,12 +191,13 @@
   function read() {
     let s;
     try { s = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { return null; }
-    if (!s) return null;
-    const p = s.pension || {};
-    const eggs = Array.isArray(p.eggs) ? p.eggs : [];
+    if (!s || typeof s !== 'object') return null;
+    const p = s.pension && typeof s.pension === 'object' ? s.pension : {};
+    const laid = arr(p.eggs);
+    const eggs = laid.filter((e) => e && typeof e === 'object' && isId(e.id));
     const me = `${s.trainer?.since ?? ''}:${s.trainer?.id ?? ''}`;
-    const ranges = ['kanto', ...(s.travel?.to || []), s.link?.to].map((k) => REGIONS[k]).filter(Boolean);
-    const mons = (p.mons || []).map((x) => x && x.mon).filter(Boolean);
+    const ranges = ['kanto', ...arr(s.travel?.to), s.link?.to].filter((k) => typeof k === 'string' && Object.hasOwn(REGIONS, k)).map((k) => REGIONS[k]);
+    const mons = arr(p.mons).map((x) => x && x.mon).filter((m) => m && typeof m === 'object' && isId(m.id));
     // v0.5.20 reserves only the first Ditto in saved daycare order for breeding.
     const breeder = mons.find((m) => m.id === DITTO);
     return {
@@ -201,7 +206,7 @@
       server: linked(),
       eggs,
       roll: (k, slot = 0) => hash01(`${me}|egg|${k}|${slot}`),
-      next: Number.isFinite(p.laid) ? p.laid : (+s.stats?.hatched || 0) + eggs.length,
+      next: count(p.laid) ?? count((+s.stats?.hatched || 0) + laid.length) ?? 0,
       parents: mons.filter((m) => canLay(m, breeder)),
       charges: +p.bx || 0,
       isOpen: (id) => { const n = baseId(id); return ranges.some(([a, b]) => n >= a && n <= b); },
@@ -231,9 +236,10 @@
     if (st.server && Number.isInteger(e.k)) return null;
     return formulaShiny(st, e);
   }
+  // Counts steps instead of comparing k with from + limit, so even a huge egg number terminates
   function findNext(st, test, n = 1, from = st.next, limit = 30000) {
     const out = [];
-    for (let k = from; out.length < n && k < from + limit; k++) if (test(k)) out.push(k);
+    for (let i = 0; out.length < n && i < limit; i++) if (test(from + i)) out.push(from + i);
     return out;
   }
 
@@ -244,15 +250,21 @@
   const CHECK_KEY = 'eggq-check', CHECK_MAX = 5000;
   let checkLog = null;
   addEventListener('storage', (e) => { if (e.key === CHECK_KEY || e.key === null) checkLog = null; });
+  const validRow = (r) => !!r && typeof r === 'object' && Number.isInteger(r.k) && Number.isFinite(r.at);
   function loadCheck() {
     if (checkLog) return checkLog;
     try { checkLog = JSON.parse(localStorage.getItem(CHECK_KEY) || 'null'); } catch {}
     if (!checkLog || checkLog.v !== 1 || typeof checkLog.by !== 'object' || !checkLog.by) checkLog = { v: 1, by: {} };
+    // Rows are shown in the panel: drop anything another script could have written malformed
+    for (const [who, rows] of Object.entries(checkLog.by)) {
+      if (!rows || typeof rows !== 'object') { delete checkLog.by[who]; continue; }
+      for (const [uid, r] of Object.entries(rows)) if (!validRow(r)) delete rows[uid];
+    }
     return checkLog;
   }
   // Own Pokémon only: ones received from other players are rebuilt by the game without egg fields
-  const hatchedMons = (s) => [...new Map([...(s.mons || []), ...(s.pension?.mons || []).map((x) => x && x.mon),
-    ...(s.under?.slots || []).flatMap((x) => (x && x.mons) || []), s.tradeOut?.mon, ...(s.mktOut || []).map((x) => x && x.mon)]
+  const hatchedMons = (s) => [...new Map([...arr(s.mons), ...arr(s.pension?.mons).map((x) => x && x.mon),
+    ...arr(s.under?.slots).flatMap((x) => arr(x && x.mons)), s.tradeOut?.mon, ...arr(s.mktOut).map((x) => x && x.mon)]
     .filter((m) => m && typeof m === 'object' && Number.isInteger(m.ek) && !m.ot).map((m) => [m.uid ?? m, m])).values()];
   function checkSamples(st) {
     const log = loadCheck();
@@ -266,10 +278,13 @@
       added++;
     }
     if (added) {
-      const keys = Object.keys(mine);
-      if (keys.length > CHECK_MAX) {   // drop the oldest matching samples, never a mismatch
-        keys.filter((k) => mine[k].p === mine[k].s).sort((a, b) => mine[a].at - mine[b].at)
-          .slice(0, keys.length - CHECK_MAX).forEach((k) => delete mine[k]);
+      // One cap for the whole log, which shares the game's storage quota: other trainers go first,
+      // then the oldest matching samples; mismatches go last
+      const rows = Object.entries(log.by).flatMap(([who, r]) => Object.entries(r).map(([uid, e]) => [who, uid, e]));
+      if (rows.length > CHECK_MAX) {
+        rows.sort(([wa, , a], [wb, , b]) => (wa === st.me) - (wb === st.me) || (a.p !== a.s) - (b.p !== b.s) || a.at - b.at)
+          .slice(0, rows.length - CHECK_MAX).forEach(([who, uid]) => delete log.by[who][uid]);
+        for (const who of Object.keys(log.by)) if (!Object.keys(log.by[who]).length) delete log.by[who];
       }
       try { localStorage.setItem(CHECK_KEY, JSON.stringify(log)); } catch {}
     }
@@ -293,15 +308,13 @@
       if (c && Object.keys(c).length > 100) { names[lang] = (id) => c[id]; return Promise.resolve(); }
     } catch {}
     if (loading[lang]) return loading[lang];
-    const srcs = [...document.scripts].map((s) => s.src);
-    const boot = srcs.find((s) => /boot\.js/.test(s));
-    const app = srcs.find((s) => /bundle\/app\./.test(s));
-    if (!boot || !app) return Promise.resolve();   // bundles may arrive after the app container
+    // The game's boot script lists its language files; fetch one only from the game's own origin
+    const src = window.LANG_FILES?.[key]?.[0];
+    let url = null;
+    try { url = typeof src === 'string' ? new URL(src, location.href) : null; } catch {}
+    if (!url || url.origin !== location.origin) return Promise.resolve();   // list not on the page yet; a later render tries again
     return (loading[lang] = (async () => {
-      const bt = await fetch(boot).then((r) => r.text());
-      const file = (bt.match(new RegExp(`lang-${key.replace('-', '\\-')}\\.[0-9a-f]+\\.js`)) || [])[0];
-      if (!file) return;
-      const txt = await fetch(app.replace(/app\.[^/]+$/, file)).then((r) => r.text());
+      const txt = await fetch(url.href).then((r) => r.text());
       const out = {};
       const st = txt.indexOf('pokemon:{');
       if (st < 0) return;
@@ -313,8 +326,8 @@
         try { out[m[1]] = JSON.parse(`"${m[2]}"`); } catch {}
         last = m.index;
       }
-      localStorage.setItem('eggq-names-' + key, JSON.stringify(out));
       names[lang] = (id) => out[id];
+      try { localStorage.setItem('eggq-names-' + key, JSON.stringify(out)); } catch {}
     })().catch(() => {}));
   }
 
@@ -367,11 +380,16 @@
   }
 
   // ---------- UI ----------
-  let lang = localStorage.getItem('eggq-lang') || (/^zh/.test(localStorage.getItem('pokecatch.lang') || navigator.language) ? 'zh' : 'en');
+  const store = {
+    get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+  };
+  const savedLang = store.get('eggq-lang');
+  let lang = savedLang === 'zh' || savedLang === 'en' ? savedLang : (/^zh/.test(store.get('pokecatch.lang') || navigator.language) ? 'zh' : 'en');
   const T = () => TEXT[lang];
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const nameOf = (id) => esc((names[lang] && (names[lang](id) || names[lang](baseId(id)))) || `#${id}`);
-  const spr = (id, shiny) => `<span class="eq-spr"><img data-spr="assets/pokemon/${shiny ? 'shiny/' : ''}${id}.png" alt=""></span>`;
+  const spr = (id, shiny) => `<span class="eq-spr">${isId(id) ? `<img data-spr="assets/pokemon/${shiny ? 'shiny/' : ''}${id}.png" alt="">` : ''}</span>`;
   const status = (sh) => (sh ? `<span class="eq-st eq-y"><img src="${ICON.sparkle}" alt="">${T().shiny}</span>` : `<span class="eq-st">${T().normal}</span>`);
   // A shiny guess the server has not confirmed: italic, never the solid shiny badge
   const guessed = (sh) => `<span class="eq-st eq-p${sh ? ' eq-y' : ''}" title="${esc(T().predTip)}">${sh ? `<img src="${ICON.sparkle}" alt="">` : ''}${sh ? T().predShiny : T().predNormal}</span>`;
@@ -466,14 +484,14 @@
   panel.addEventListener('mousedown', toFront);
   const setOpen = (on) => {
     panel.classList.toggle('eq-open', on);
-    localStorage.setItem(OPEN_KEY, on ? '1' : '0');
+    store.set(OPEN_KEY, on ? '1' : '0');
     if (on) { toFront(); render(true); keepOnScreen(); }
   };
   btn.onclick = () => setOpen(!panel.classList.contains('eq-open'));
   panel.querySelector('[data-x]').onclick = () => setOpen(false);
   panel.querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => {
     lang = b.dataset.l;
-    localStorage.setItem('eggq-lang', lang);
+    store.set('eggq-lang', lang);
     render(true);
     loadNames(lang).then(() => render(true));
   }));
@@ -492,7 +510,7 @@
     const up = () => {
       removeEventListener('mousemove', move); removeEventListener('mouseup', up);
       const r2 = panel.getBoundingClientRect();
-      localStorage.setItem(POS_KEY, JSON.stringify({ x: r2.left, y: r2.top }));
+      store.set(POS_KEY, JSON.stringify({ x: r2.left, y: r2.top }));
     };
     addEventListener('mousemove', move); addEventListener('mouseup', up);
     e.preventDefault();
@@ -548,7 +566,7 @@
         const span = (+e.hatchAt || 0) - (+e.laidAt || 0), left = (+e.hatchAt || 0) - now;
         const pct = span > 0 ? Math.max(0, Math.min(100, Math.round((1 - left / span) * 100))) : 100;
         return `<div class="eq-row eq-inc${sh ? ' eq-gold' : ''}">${spr(e.id, sh)}
-<span class="eq-name"><span class="eq-k">#${e.k ?? '?'}</span>${nameOf(e.id)}</span>${label}
+<span class="eq-name"><span class="eq-k">#${Number.isInteger(e.k) ? e.k : '?'}</span>${nameOf(e.id)}</span>${label}
 <span class="eq-time">${left <= 0 ? t.ready : fmt(left)}</span><span class="eq-prog"><i style="width:${pct}%"></i></span></div>`;
       }).join('') : `<div class="eq-empty">${t.empty}</div>`;
 
@@ -572,7 +590,8 @@
       if (mode === 'off') grid = `<div class="eq-line eq-bad">${t.predOff}</div>`;
       else {
         let cells = '';
-        for (let k = st.next; k < st.next + GRID; k++) {
+        for (let i = 0; i < GRID; i++) {
+          const k = st.next + i;
           const ti = tierOf(st.roll(k)), pk = parentAt(st, k);
           const tip = `#${k}${pk ? ' ' + nameOf(speciesOf(st, pk.id)) : ''}${ti < 4 ? ', ' + t.tiers[ti] : ''}`;
           cells += `<span class="eq-c${ti < 4 ? ' eq-t' + ti : ''}${k === st.next ? ' eq-cur' : ''}${willBeShiny(st, k) ? ' eq-now' : ''}" title="${tip}">${k}</span>`;
@@ -598,9 +617,9 @@ ${checkHTML(chk, st)}`;
     const app = document.getElementById('app');
     if (!app) return false;
     app.append(btn, panel);
-    setInterval(() => render(false), 3000);
+    setInterval(() => { try { render(false); } catch {} }, 3000);
     loadNames(lang);
-    if (localStorage.getItem(OPEN_KEY) === '1') setOpen(true); else render(false);
+    if (store.get(OPEN_KEY) === '1') setOpen(true); else render(false);
     return true;
   }
   if (!mount()) {
