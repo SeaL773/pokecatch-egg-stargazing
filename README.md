@@ -4,7 +4,7 @@
 
 # Egg Stargazing
 
-**Know which eggs hatch shiny before they are even laid.**
+**See every egg's number, species, and shiny odds before it is laid.**
 
 A read-only daycare helper userscript for [Poke'Catch](https://pokecatch-online.app/).
 
@@ -44,16 +44,28 @@ Updates arrive automatically through your manager.
 
 | Section | Shows |
 | --- | --- |
-| **Incubator** | Every egg in the incubator: what hatches, its egg number, shiny or not, and time left. |
+| **Incubator** | Every egg in the incubator: what hatches, its egg number, shiny status, and time left. |
 | **Next egg** | The next egg the daycare will lay, the Pokémon inside, and which parent lays it. |
-| **Next shiny** | The next egg that hatches shiny with your current daycare, and how many eggs away it is. |
-| **Next 60 eggs** | A grid of upcoming egg numbers, colored by shiny tier. A sparkle marks eggs that are shiny with your current setup. |
+| **Next shiny** | The next egg the local shiny formula marks as shiny with your current daycare, and how many eggs away it is. |
+| **Next 60 eggs** | A grid of upcoming egg numbers, colored by shiny tier. A sparkle marks eggs the formula makes shiny with your current setup. |
+| **Server check** | Linked games only: how the server's shiny results for your hatched eggs compare with the local formula. |
 
-The floating egg button sparkles whenever an egg in the incubator will hatch shiny. Drag the panel by its header; switch between **EN** and **中** in the top bar.
+The floating egg button sparkles only when an incubator egg's result is already settled as shiny: decided by the server, or rolled locally by an unlinked game. Drag the panel by its header; switch between **EN** and **中** in the top bar.
+
+## Server-side hatching
+
+Since game v0.5.192, a game linked to an account asks the server whether a numbered egg is shiny when it is opened. The script cannot know the server's rule in advance, so for a linked game it:
+
+- shows a notice at the top of the panel and labels every shiny mark as a local-formula prediction (*Shiny?* / *Normal?*). These are not guaranteed;
+- shows *Shiny* or *Normal* for an incubator egg only after the game has saved the server's answer for it;
+- compares each Pokémon the server hatched with the local formula. The game keeps the egg number on a hatched Pokémon, so the comparison only needs your save; the script never opens eggs or contacts the server;
+- turns all shiny predictions off and lists the mismatches as soon as one server result disagrees with the formula.
+
+A run of matches is evidence, not proof: the server can change its rule at any time. Shiny predictions are the informative ones; most eggs are normal under any plausible rule, so normal matches say little. Duplicates the game turns into candy never reach the save and are not compared. Unlinked games and local hatches still use the local formula; a *Local hatches* line shows that control group.
 
 ## Shiny tiers
 
-Each grid cell and the summary row below it use these colors:
+Each grid cell and the summary row below it use these colors. The tiers describe the local formula; for a linked game, see [Server-side hatching](#server-side-hatching).
 
 | Tier | Roll below | Hatches shiny when |
 | --- | :---: | --- |
@@ -66,7 +78,7 @@ The summary row lists the next three egg numbers in each tier, so you know how f
 
 ## How it works
 
-Poke'Catch does not roll eggs with `Math.random()`. Every egg gets a running number `k`, and its fate is a deterministic hash of your trainer ID and that number:
+Poke'Catch does not roll eggs with `Math.random()`. Every egg gets a running number `k`, and the game's local formula is a deterministic hash of your trainer ID and that number:
 
 ```text
 roll   = hash(trainer | "egg" | k | 0)    shiny when roll < rate
@@ -77,25 +89,26 @@ rate   = 1/512                            base
        x 2                                while Ditto's Belue Berry charges last
 ```
 
-Because the outcome depends only on who you are and which number the egg gets, the script replays the same hash locally and looks ahead. The species is the laying parent walked back to its earliest pre-evolution available in the regions you have unlocked, the same way the game does it.
+Because the outcome depends only on who you are and which number the egg gets, the script replays the same hash locally and looks ahead. The species is the laying parent walked back to its earliest pre-evolution available in the regions you have unlocked, the same way the game does it. The parent and species are still decided this way when an egg is laid; only the shiny result of a linked game moved to the server.
 
-**Planning tip:** Ditto never counts as the laying parent. Pair one shiny Pokémon with Ditto and that Pokémon lays every egg, so every *Shiny parent* number becomes a guaranteed shiny.
+**Planning tip:** Ditto never counts as the laying parent. Pair one shiny Pokémon with Ditto and that Pokémon lays every egg, so every *Shiny parent* number is shiny under the local formula. For a linked game this is a prediction until the server check has shiny matches to back it up.
 
 ## Privacy
 
-- **Read-only.** Reads your save from `localStorage` and never writes to it.
-- **Own keys only.** Stores panel language, position, open state, and a cached name list under `eggq-*` keys.
+- **Save is read-only.** Reads your save from `localStorage` and never writes to it.
+- **Own keys only.** Stores panel language, position, open state, a cached name list, and the server check log under `eggq-*` keys. The log keeps one entry per server-hatched Pokémon (egg number, species, predicted and actual shiny), so the comparison survives releasing or trading that Pokémon.
+- **Account keys: presence only.** To tell whether the game is linked, the script checks whether the game's `pokecatch-cloud-user` and Supabase session keys exist. It does not store, show, or send their values.
 - **No third parties.** Pokémon names come from the game's own language files on the same site. No analytics, no external requests.
 - **Scoped.** `@grant none`, and it only runs on `pokecatch-online.app` and `pokecatch-online.pages.dev`.
 - **Native browser functions unchanged.** Does not replace browser functions or alter the game's checks.
 
 ## Notes
 
-- **Build guard (since v1.3.5).** At `document-start` in the top frame only, the script uses a `MutationObserver` to wait up to 3 minutes for the actual external main script to be inserted. If the game's own script preload list already names another main script or build, it stops right away. Pages without the game's boot script, such as the privacy page, are skipped silently. It enables only for verified game **v0.5.191**: `window.BUILD === 'aca998a5ea'` and `https://pokecatch-online.app/bundle/app.355cbfe644.js` (no query or `?r=aca998a5ea`). Until then, it creates no plugin globals, accesses no storage, and shows no UI.
+- **Build guard (since v1.3.5).** At `document-start` in the top frame only, the script uses a `MutationObserver` to wait up to 3 minutes for the actual external main script to be inserted. If the game's own script preload list already names another main script or build, it stops right away. Pages without the game's boot script, such as the privacy page, are skipped silently. It enables only for verified game **v0.5.1921**: `window.BUILD === '4821cb9322'` and `https://pokecatch-online.app/bundle/app.c6e894e455.js` (no query or `?r=4821cb9322`). Until then, it creates no plugin globals, accesses no storage, and shows no UI.
 - **Unknown means disabled.** An already-present main script (late injection), missing or mismatched build, unknown script URL, or timeout leaves the helper disabled: no button or panel, only a bilingual console warning explaining why. Refresh after installation; future game builds require a compatible script update, not a manual override. The guard makes no network requests and keeps no version cache.
 - **Metadata check, not content verification.** The guard checks the build and script URL/hash metadata, not the executed response bytes cryptographically. Server-side changes that retain the same filename and `BUILD` cannot be detected.
-- Predictions mirror the verified game's daycare rules. If the numbers do not match, please [open an issue](https://github.com/SeaL773/pokecatch-egg-stargazing/issues).
-- Eggs laid by older game versions are checked with the rules they were laid under.
+- Predictions mirror the verified game's local daycare rules. If an unlinked game does not match them, please [open an issue](https://github.com/SeaL773/pokecatch-egg-stargazing/issues).
+- Eggs laid by older game versions are checked with the rules they were laid under. Eggs whose result is already fixed in the save show that result.
 - After the build check passes, the button and panel mount inside the game's existing `#app`, not directly under `body` or `html` (since v1.3.4). If the game container is not ready, the script waits for it and stops observing once mounted.
 - The game may record extensions or userscripts. This integration does not guarantee that the script will go unrecorded, and does not modify telemetry, clear prior records, or change save data.
 

@@ -2,7 +2,7 @@
 // @name         Egg Stargazing
 // @name:zh-CN   孵蛋观星
 // @namespace    seal.pokecatch.shinyegg
-// @version      1.3.7
+// @version      1.4.0
 // @description  Poke'Catch daycare helper: see which eggs will hatch shiny and what Pokémon is inside. Read-only.
 // @description:zh-CN  Poke'Catch 培育屋助手：提前算出每颗蛋是不是异色、会孵出什么宝可梦。只读，不改存档。
 // @license      MIT
@@ -23,8 +23,8 @@
   'use strict';
   // Start only when the verified main script is inserted, before it executes.
   // BUILD and URL are deployment identifiers, not a digest of the response bytes.
-  const BUILD = 'aca998a5ea';
-  const MAIN = 'https://pokecatch-online.app/bundle/app.355cbfe644.js';
+  const BUILD = '4821cb9322';
+  const MAIN = 'https://pokecatch-online.app/bundle/app.c6e894e455.js';
   const GAME_ORIGIN = 'https://pokecatch-online.app';
   // Covers slow CSS, vendor and language downloads plus boot.js's bounded waits.
   const MAX_WAIT_MS = 180000;
@@ -124,6 +124,17 @@
       noSave: '没有读到存档，进游戏后再打开', noParent: '培育屋里没有能生蛋的宝可梦', never: '暂时没有',
       tiers: ['必中', '喂果', '异色父母', '父母+果'],
       tips: ['随便放都是异色', '百变怪吃靛莓果就是异色', '父母是异色才是异色', '异色父母加靛莓果才是异色'],
+      predShiny: '预测异色', predNormal: '预测普通', pending: '待开蛋',
+      predTip: '本地公式预测，服务器结果未确认',
+      serverNote: '已绑定账号：开蛋时由服务器决定是否异色。下面的异色标记是本地公式预测，未经服务器验证。',
+      predOff: '服务器结果与本地公式不符，异色预测已停用，只显示蛋的种类。',
+      check: '服务器对照', checkNone: '还没有服务器孵化的记录。正常孵蛋后会自动对照。',
+      checkSum: (n, a, d) => `已记录 ${n} 只服务器孵化的宝可梦：${a} 只与本地公式一致，${d} 只不一致`,
+      checkShiny: (p, s) => `本地公式判为异色 ${p} 只，实际异色 ${s} 只`,
+      checkOk: '目前全部一致，但样本有限，不能证明服务器一直使用同一公式。',
+      checkBad: '已出现不一致：本地公式不能预测服务器结果。',
+      checkRow: (k, name, p, s) => `#${k} ${name}：公式${p ? '异色' : '普通'}，实际${s ? '异色' : '普通'}`,
+      checkLocal: (a, n) => `本地孵化对照：${a}/${n} 一致`,
     },
     en: {
       title: 'Egg Stargazing', incubator: 'Incubator', empty: 'Incubator is empty', ready: 'Ready',
@@ -132,6 +143,17 @@
       noSave: 'No save found. Open the game first.', noParent: 'No Pokémon here can breed', never: 'None soon',
       tiers: ['Sure', 'Berry', 'Shiny parent', 'Both'],
       tips: ['Shiny with any parent', 'Shiny if Ditto eats a Belue Berry', 'Shiny only from a shiny parent', 'Needs a shiny parent and a Belue Berry'],
+      predShiny: 'Shiny?', predNormal: 'Normal?', pending: 'Pending',
+      predTip: 'Local formula prediction, not confirmed by the server',
+      serverNote: 'Linked account: the server decides shiny when an egg is opened. Shiny marks below are local-formula predictions the server has not confirmed.',
+      predOff: 'The server disagrees with the local formula. Shiny predictions are off; only species are shown.',
+      check: 'Server check', checkNone: 'No server hatches recorded yet. Hatch eggs as usual and they are compared here.',
+      checkSum: (n, a, d) => `${n} server-hatched Pokémon recorded: ${a} match the local formula, ${d} do not`,
+      checkShiny: (p, s) => `The formula said shiny for ${p}; ${s} hatched shiny`,
+      checkOk: 'All match so far, but a few samples cannot prove the server always uses the same formula.',
+      checkBad: 'Mismatch found: the local formula cannot predict the server result.',
+      checkRow: (k, name, p, s) => `#${k} ${name}: formula ${p ? 'shiny' : 'normal'}, hatched ${s ? 'shiny' : 'normal'}`,
+      checkLocal: (a, n) => `Local hatches: ${a}/${n} match`,
     },
   };
 
@@ -157,6 +179,11 @@
   const canLay = (m) => m.id !== DITTO && !m.noEgg && !NO_EGG.has(m.id) && !NO_EGG.has(root(m.id)) &&
     (!LEGEND.has(root(m.id)) || LAYS[m.id] != null);
 
+  // Since v0.5.192 a game linked to an account asks the server for the shiny result of a numbered egg.
+  // These are the game's own account keys; the script only checks whether they exist.
+  const CLOUD_KEYS = ['pokecatch-cloud-user', 'sb-qglircqqrtgdvxawisoz-auth-token'];
+  const linked = () => CLOUD_KEYS.some((k) => { try { return !!localStorage.getItem(k); } catch { return false; } });
+
   function read() {
     let s;
     try { s = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { return null; }
@@ -166,6 +193,9 @@
     const me = `${s.trainer?.since ?? ''}:${s.trainer?.id ?? ''}`;
     const ranges = ['kanto', ...(s.travel?.to || []), s.link?.to].map((k) => REGIONS[k]).filter(Boolean);
     return {
+      save: s,
+      me,
+      server: linked(),
       eggs,
       roll: (k, slot = 0) => hash01(`${me}|egg|${k}|${slot}`),
       next: Number.isFinite(p.laid) ? p.laid : (+s.stats?.hatched || 0) + eggs.length,
@@ -187,15 +217,64 @@
     if (!p) return false;
     return st.roll(k) < (p.shiny ? PARENT : BASE) * (k - st.next < st.charges ? BERRY : 1);
   }
-  function eggShiny(st, e) {
+  const rateOf = (sp, bx) => Math.max(sp ? (+sp === 2 ? PARENT : PARENT_OLD) : 0, BASE) * (bx ? BERRY : 1);
+  // The local formula for an egg already laid (the game's own fallback when it does not ask the server)
+  const formulaShiny = (st, e) => (Number.isInteger(e.k) ? st.roll(e.k) : hash01(String(e.uid ?? e.laidAt))) < rateOf(e.sp, e.bx);
+  // Settled result: the server's answer (so), a fixed result, or the formula when the game rolls locally.
+  // null while a linked game still has to ask the server.
+  function eggResult(st, e) {
+    if (Number.isInteger(e.so)) return e.so === 1;
     if ('shiny' in e) return !!e.shiny;
-    const v = Number.isInteger(e.k) ? st.roll(e.k) : hash01(String(e.uid ?? e.laidAt));
-    return v < Math.max(e.sp ? (+e.sp === 2 ? PARENT : PARENT_OLD) : 0, BASE) * (e.bx ? BERRY : 1);
+    if (st.server && Number.isInteger(e.k)) return null;
+    return formulaShiny(st, e);
   }
   function findNext(st, test, n = 1, from = st.next, limit = 30000) {
     const out = [];
     for (let k = from; out.length < n && k < from + limit; k++) if (test(k)) out.push(k);
     return out;
+  }
+
+  // ---------- Server check: hatched Pokémon against the local formula ----------
+  // A hatched Pokémon keeps its egg's number and inputs (ek, esp, ebx); es exists only when the
+  // server decided its shiny result. Server samples are kept under the script's own key, because
+  // the Pokémon may later be released or traded away. Duplicates the game turns into candy are never seen.
+  const CHECK_KEY = 'eggq-check', CHECK_MAX = 5000;
+  let checkLog = null;
+  addEventListener('storage', (e) => { if (e.key === CHECK_KEY || e.key === null) checkLog = null; });
+  function loadCheck() {
+    if (checkLog) return checkLog;
+    try { checkLog = JSON.parse(localStorage.getItem(CHECK_KEY) || 'null'); } catch {}
+    if (!checkLog || checkLog.v !== 1 || typeof checkLog.by !== 'object' || !checkLog.by) checkLog = { v: 1, by: {} };
+    return checkLog;
+  }
+  // Own Pokémon only: ones received from other players are rebuilt by the game without egg fields
+  const hatchedMons = (s) => [...new Map([...(s.mons || []), ...(s.pension?.mons || []).map((x) => x && x.mon),
+    ...(s.under?.slots || []).flatMap((x) => (x && x.mons) || []), s.tradeOut?.mon, ...(s.mktOut || []).map((x) => x && x.mon)]
+    .filter((m) => m && typeof m === 'object' && Number.isInteger(m.ek) && !m.ot).map((m) => [m.uid ?? m, m])).values()];
+  function checkSamples(st) {
+    const log = loadCheck();
+    const mine = log.by[st.me] || (log.by[st.me] = {});
+    let added = 0, local = 0, localOk = 0;
+    for (const m of hatchedMons(st.save)) {
+      const pred = st.roll(m.ek) < rateOf(m.esp, m.ebx);
+      if (!Number.isInteger(m.es)) { local++; if (pred === !!m.shiny) localOk++; continue; }
+      if (typeof m.uid !== 'string' || mine[m.uid]) continue;
+      mine[m.uid] = { k: m.ek, id: m.id, g: m.es, p: pred ? 1 : 0, s: m.shiny ? 1 : 0, at: Date.now() };
+      added++;
+    }
+    if (added) {
+      const keys = Object.keys(mine);
+      if (keys.length > CHECK_MAX) {   // drop the oldest matching samples, never a mismatch
+        keys.filter((k) => mine[k].p === mine[k].s).sort((a, b) => mine[a].at - mine[b].at)
+          .slice(0, keys.length - CHECK_MAX).forEach((k) => delete mine[k]);
+      }
+      try { localStorage.setItem(CHECK_KEY, JSON.stringify(log)); } catch {}
+    }
+    const list = Object.values(mine);
+    return {
+      n: list.length, diff: list.filter((r) => r.p !== r.s).sort((a, b) => a.at - b.at),
+      predShiny: list.filter((r) => r.p).length, shiny: list.filter((r) => r.s).length, local, localOk,
+    };
   }
 
   // ---------- Pokémon names, read from the game's own language packs ----------
@@ -291,6 +370,9 @@
   const nameOf = (id) => esc((names[lang] && (names[lang](id) || names[lang](baseId(id)))) || `#${id}`);
   const spr = (id, shiny) => `<span class="eq-spr"><img data-spr="assets/pokemon/${shiny ? 'shiny/' : ''}${id}.png" alt=""></span>`;
   const status = (sh) => (sh ? `<span class="eq-st eq-y"><img src="${ICON.sparkle}" alt="">${T().shiny}</span>` : `<span class="eq-st">${T().normal}</span>`);
+  // A shiny guess the server has not confirmed: italic, never the solid shiny badge
+  const guessed = (sh) => `<span class="eq-st eq-p${sh ? ' eq-y' : ''}" title="${esc(T().predTip)}">${sh ? `<img src="${ICON.sparkle}" alt="">` : ''}${sh ? T().predShiny : T().predNormal}</span>`;
+  const pendingLabel = () => `<span class="eq-st" title="${esc(T().predTip)}">${T().pending}</span>`;
   const fmt = (ms) => { const m = Math.ceil(ms / 60000); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
 
   const style = document.createElement('style');
@@ -348,6 +430,11 @@
 #eq-panel .eq-sw{width:9px;height:9px;border-radius:2px;flex:none}
 #eq-panel .eq-big{display:block;font:24px/1.1 "Jersey 10",system-ui;margin-top:2px}
 #eq-panel .eq-more{display:block;font:15px/1 "Jersey 10",system-ui;color:#9aa3bb;word-spacing:3px}
+#eq-panel .eq-st.eq-p{font-style:italic}
+#eq-panel .eq-note{font-size:12px;color:#c3c9d8;background:#1c2030}
+#eq-panel .eq-line{font-size:12px;color:#c3c9d8;padding:1px 0}
+#eq-panel .eq-dim{color:#9aa3bb}
+#eq-panel .eq-bad{color:#ff8a7a;font-weight:600}
 `;
   document.head.appendChild(style);
 
@@ -408,15 +495,36 @@
     e.preventDefault();
   });
 
-  function nextRow(label, k, sp, sh, sub) {
-    return `<div class="eq-row eq-nx${sh ? ' eq-gold' : ''}"><span class="eq-lab">${label}</span><span class="eq-n">#${k}</span>${spr(sp, sh)}
-<span class="eq-name">${nameOf(sp)}${sub ? `<span class="eq-sub">${sub}</span>` : ''}</span>${status(sh)}</div>`;
+  // mode: 'sure' (the game settles it locally), 'guess' (the server decides), 'off' (the server disproved the formula)
+  function nextRow(label, k, sp, sh, sub, mode) {
+    const gold = sh && mode === 'sure';
+    const st = mode === 'off' ? '' : mode === 'guess' ? guessed(sh) : status(sh);
+    return `<div class="eq-row eq-nx${gold ? ' eq-gold' : ''}"><span class="eq-lab">${label}</span><span class="eq-n">#${k}</span>${spr(sp, gold)}
+<span class="eq-name">${nameOf(sp)}${sub ? `<span class="eq-sub">${sub}</span>` : ''}</span>${st}</div>`;
+  }
+
+  function checkHTML(c, st) {
+    const t = T();
+    let h = `<div class="eq-label">${t.check}</div>`;
+    if (!c.n) h += `<div class="eq-empty">${t.checkNone}</div>`;
+    else {
+      h += `<div class="eq-line">${t.checkSum(c.n, c.n - c.diff.length, c.diff.length)}</div>`;
+      h += `<div class="eq-line">${t.checkShiny(c.predShiny, c.shiny)}</div>`;
+      if (c.diff.length) {
+        h += `<div class="eq-line eq-bad">${t.checkBad}</div>`;
+        h += c.diff.slice(-3).map((r) => `<div class="eq-line eq-dim">${t.checkRow(r.k, nameOf(r.id), r.p, r.s)}</div>`).join('');
+      } else h += `<div class="eq-line eq-dim">${t.checkOk}</div>`;
+    }
+    if (c.local) h += `<div class="eq-line eq-dim">${t.checkLocal(c.localOk, c.local)}</div>`;
+    return st.server || c.n ? `<div class="eq-sec">${h}</div>` : '';
   }
 
   let lastHtml = '';
   function render(force) {
     const st = read();
-    btn.classList.toggle('eq-has', !!st && st.eggs.some((e) => eggShiny(st, e)));
+    const chk = st && checkSamples(st);
+    // Only a settled shiny lights the button; an unconfirmed server egg never does
+    btn.classList.toggle('eq-has', !!st && st.eggs.some((e) => eggResult(st, e) === true));
     if (!panel.classList.contains('eq-open')) return;
     const t = T();
     panel.querySelector('.eq-title').textContent = t.title;
@@ -427,47 +535,58 @@
     if (!st) html = `<div class="eq-sec eq-empty">${t.noSave}</div>`;
     else {
       const now = Date.now();
+      const mode = !st.server ? 'sure' : chk.diff.length ? 'off' : 'guess';
 
       // Incubator
       const inc = st.eggs.length ? st.eggs.map((e) => {
-        const sh = eggShiny(st, e);
+        const r = eggResult(st, e);
+        const sh = r === true;
+        const label = r !== null ? status(r) : mode === 'off' ? pendingLabel() : guessed(formulaShiny(st, e));
         const span = (+e.hatchAt || 0) - (+e.laidAt || 0), left = (+e.hatchAt || 0) - now;
         const pct = span > 0 ? Math.max(0, Math.min(100, Math.round((1 - left / span) * 100))) : 100;
         return `<div class="eq-row eq-inc${sh ? ' eq-gold' : ''}">${spr(e.id, sh)}
-<span class="eq-name"><span class="eq-k">#${e.k ?? '?'}</span>${nameOf(e.id)}</span>${status(sh)}
+<span class="eq-name"><span class="eq-k">#${e.k ?? '?'}</span>${nameOf(e.id)}</span>${label}
 <span class="eq-time">${left <= 0 ? t.ready : fmt(left)}</span><span class="eq-prog"><i style="width:${pct}%"></i></span></div>`;
       }).join('') : `<div class="eq-empty">${t.empty}</div>`;
 
-      // Next egg / next shiny
+      // Next egg / next shiny (the species and parent are still rolled locally when the egg is laid)
       let nx;
       const p0 = parentAt(st, st.next);
       if (!p0) nx = `<div class="eq-empty">${t.noParent}</div>`;
       else {
-        const sh0 = willBeShiny(st, st.next);
-        nx = nextRow(t.next, st.next, speciesOf(st, p0.id), sh0, `${t.parent} ${nameOf(p0.id)}`);
-        const ks = findNext(st, (k) => willBeShiny(st, k), 1, st.next + 1)[0];
-        nx += ks
-          ? nextRow(sh0 ? t.afterShiny : t.nextShiny, ks, speciesOf(st, parentAt(st, ks).id), true, t.away(ks - st.next + 1))
-          : `<div class="eq-empty">${t.nextShiny}: ${t.never}</div>`;
+        const sh0 = mode !== 'off' && willBeShiny(st, st.next);
+        nx = nextRow(t.next, st.next, speciesOf(st, p0.id), sh0, `${t.parent} ${nameOf(p0.id)}`, mode);
+        if (mode !== 'off') {
+          const ks = findNext(st, (k) => willBeShiny(st, k), 1, st.next + 1)[0];
+          nx += ks
+            ? nextRow(sh0 ? t.afterShiny : t.nextShiny, ks, speciesOf(st, parentAt(st, ks).id), true, t.away(ks - st.next + 1), mode)
+            : `<div class="eq-empty">${t.nextShiny}: ${t.never}</div>`;
+        }
       }
 
       // Upcoming egg numbers
-      let cells = '';
-      for (let k = st.next; k < st.next + GRID; k++) {
-        const ti = tierOf(st.roll(k)), pk = parentAt(st, k);
-        const tip = `#${k}${pk ? ' ' + nameOf(speciesOf(st, pk.id)) : ''}${ti < 4 ? ', ' + t.tiers[ti] : ''}`;
-        cells += `<span class="eq-c${ti < 4 ? ' eq-t' + ti : ''}${k === st.next ? ' eq-cur' : ''}${willBeShiny(st, k) ? ' eq-now' : ''}" title="${tip}">${k}</span>`;
-      }
-      const key = [0, 1, 2, 3].map((i) => {
-        const ks = findNext(st, (k) => tierOf(st.roll(k)) === i, 3);
-        return `<div class="eq-tile" title="${t.tips[i]}"><span class="eq-tn"><span class="eq-sw eq-sw${i}"></span>${t.tiers[i]}</span>
+      let grid;
+      if (mode === 'off') grid = `<div class="eq-line eq-bad">${t.predOff}</div>`;
+      else {
+        let cells = '';
+        for (let k = st.next; k < st.next + GRID; k++) {
+          const ti = tierOf(st.roll(k)), pk = parentAt(st, k);
+          const tip = `#${k}${pk ? ' ' + nameOf(speciesOf(st, pk.id)) : ''}${ti < 4 ? ', ' + t.tiers[ti] : ''}`;
+          cells += `<span class="eq-c${ti < 4 ? ' eq-t' + ti : ''}${k === st.next ? ' eq-cur' : ''}${willBeShiny(st, k) ? ' eq-now' : ''}" title="${tip}">${k}</span>`;
+        }
+        const key = [0, 1, 2, 3].map((i) => {
+          const ks = findNext(st, (k) => tierOf(st.roll(k)) === i, 3);
+          return `<div class="eq-tile" title="${t.tips[i]}"><span class="eq-tn"><span class="eq-sw eq-sw${i}"></span>${t.tiers[i]}</span>
 <span class="eq-big">${ks.length ? '#' + ks[0] : '—'}</span><span class="eq-more">${ks.slice(1).join(' ')}</span></div>`;
-      }).join('');
+        }).join('');
+        grid = `${mode === 'guess' ? `<div class="eq-line eq-dim">${t.predTip}</div>` : ''}<div class="eq-grid">${cells}</div><div class="eq-key">${key}</div>`;
+      }
 
-      html = `<div class="eq-sec"><div class="eq-label">${t.incubator}</div>${inc}</div>
+      html = `${st.server ? `<div class="eq-sec eq-note">${t.serverNote}</div>` : ''}
+<div class="eq-sec"><div class="eq-label">${t.incubator}</div>${inc}</div>
 <div class="eq-sec">${nx}</div>
-<div class="eq-sec"><div class="eq-label"><span>${t.grid}</span><span><img src="${ICON.sparkle}" alt="">${t.now}</span></div>
-<div class="eq-grid">${cells}</div><div class="eq-key">${key}</div></div>`;
+<div class="eq-sec"><div class="eq-label"><span>${t.grid}</span>${mode === 'off' ? '' : `<span><img src="${ICON.sparkle}" alt="">${t.now}</span>`}</div>${grid}</div>
+${checkHTML(chk, st)}`;
     }
     if (force || html !== lastHtml) { body.innerHTML = html; lastHtml = html; hydrate(body); }
   }
