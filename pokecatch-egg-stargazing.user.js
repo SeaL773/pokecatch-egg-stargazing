@@ -2,7 +2,7 @@
 // @name         Egg Stargazing
 // @name:zh-CN   孵蛋观星
 // @namespace    seal.pokecatch.shinyegg
-// @version      1.4.0
+// @version      1.4.1
 // @description  Poke'Catch daycare helper: see which eggs will hatch shiny and what Pokémon is inside. Read-only.
 // @description:zh-CN  Poke'Catch 培育屋助手：提前算出每颗蛋是不是异色、会孵出什么宝可梦。只读，不改存档。
 // @license      MIT
@@ -23,8 +23,8 @@
   'use strict';
   // Start only when the verified main script is inserted, before it executes.
   // BUILD and URL are deployment identifiers, not a digest of the response bytes.
-  const BUILD = '4821cb9322';
-  const MAIN = 'https://pokecatch-online.app/bundle/app.c6e894e455.js';
+  const BUILD = '01dd294b96';
+  const MAIN = 'https://pokecatch-online.app/bundle/app.f0f2fa4e23.js';
   const GAME_ORIGIN = 'https://pokecatch-online.app';
   // Covers slow CSS, vendor and language downloads plus boot.js's bounded waits.
   const MAX_WAIT_MS = 180000;
