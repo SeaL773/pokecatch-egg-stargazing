@@ -2,7 +2,7 @@
 // @name         Egg Stargazing
 // @name:zh-CN   孵蛋观星
 // @namespace    seal.pokecatch.shinyegg
-// @version      1.4.1
+// @version      1.4.2
 // @description  Poke'Catch daycare helper: see which eggs will hatch shiny and what Pokémon is inside. Read-only.
 // @description:zh-CN  Poke'Catch 培育屋助手：提前算出每颗蛋是不是异色、会孵出什么宝可梦。只读，不改存档。
 // @license      MIT
@@ -23,8 +23,8 @@
   'use strict';
   // Start only when the verified main script is inserted, before it executes.
   // BUILD and URL are deployment identifiers, not a digest of the response bytes.
-  const BUILD = '01dd294b96';
-  const MAIN = 'https://pokecatch-online.app/bundle/app.f0f2fa4e23.js';
+  const BUILD = '0971e7400f';
+  const MAIN = 'https://pokecatch-online.app/bundle/app.f382fb907a.js';
   const GAME_ORIGIN = 'https://pokecatch-online.app';
   // Covers slow CSS, vendor and language downloads plus boot.js's bounded waits.
   const MAX_WAIT_MS = 180000;
@@ -98,7 +98,7 @@
   const SAVE_KEY = 'gachamon-save-v1';
   const DITTO = 132;
   const BASE = 1 / 512;     // base shiny rate
-  const PARENT = 1 / 16;    // the non-Ditto parent is shiny (a shiny Ditto does not count)
+  const PARENT = 1 / 16;    // the laying parent is shiny (including a second Ditto)
   const PARENT_OLD = 0.1;   // eggs laid by older game versions
   const BERRY = 2;          // Ditto ate a Belue Berry: rate x2
   const NO_EGG = new Set([137, 233, 474, 442, 479, 47901, 47902, 47903, 47904, 47905, 556]);
@@ -176,7 +176,7 @@
   // Egg #k is shiny when hash(trainer | "egg" | k | 0) < rate; slot 1 of the same hash picks the parent.
   const baseId = (id) => (id >= 10000 ? Math.floor(id / 100) : id);
   const root = (id) => { let k = baseId(id); while (FROM[k]) k = FROM[k]; return k; };
-  const canLay = (m) => m.id !== DITTO && !m.noEgg && !NO_EGG.has(m.id) && !NO_EGG.has(root(m.id)) &&
+  const canLay = (m, breeder) => m !== breeder && !m.noEgg && !NO_EGG.has(m.id) && !NO_EGG.has(root(m.id)) &&
     (!LEGEND.has(root(m.id)) || LAYS[m.id] != null);
 
   // Since v0.5.192 a game linked to an account asks the server for the shiny result of a numbered egg.
@@ -192,6 +192,9 @@
     const eggs = Array.isArray(p.eggs) ? p.eggs : [];
     const me = `${s.trainer?.since ?? ''}:${s.trainer?.id ?? ''}`;
     const ranges = ['kanto', ...(s.travel?.to || []), s.link?.to].map((k) => REGIONS[k]).filter(Boolean);
+    const mons = (p.mons || []).map((x) => x && x.mon).filter(Boolean);
+    // v0.5.20 reserves only the first Ditto in saved daycare order for breeding.
+    const breeder = mons.find((m) => m.id === DITTO);
     return {
       save: s,
       me,
@@ -199,7 +202,7 @@
       eggs,
       roll: (k, slot = 0) => hash01(`${me}|egg|${k}|${slot}`),
       next: Number.isFinite(p.laid) ? p.laid : (+s.stats?.hatched || 0) + eggs.length,
-      parents: (p.mons || []).map((x) => x && x.mon).filter((m) => m && canLay(m)),
+      parents: mons.filter((m) => canLay(m, breeder)),
       charges: +p.bx || 0,
       isOpen: (id) => { const n = baseId(id); return ranges.some(([a, b]) => n >= a && n <= b); },
     };

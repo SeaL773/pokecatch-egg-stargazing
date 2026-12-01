@@ -73,7 +73,7 @@ Each grid cell and the summary row below it use these colors. The tiers describe
 | --- | :---: | --- |
 | ![Sure](https://img.shields.io/badge/Sure-f4c430?style=flat-square) | 1/512 | Always, whatever the parents. |
 | ![Berry](https://img.shields.io/badge/Berry-8b7be8?style=flat-square) | 1/256 | Ditto has eaten a Belue Berry. |
-| ![Shiny parent](https://img.shields.io/badge/Shiny%20parent-45c4d9?style=flat-square) | 1/16 | The parent that lays it is shiny. A shiny Ditto does not count. |
+| ![Shiny parent](https://img.shields.io/badge/Shiny%20parent-45c4d9?style=flat-square) | 1/16 | The parent that lays it is shiny, including a second Ditto. The first Ditto does not count. |
 | ![Both](https://img.shields.io/badge/Both-%20-45c4d9?style=flat-square&labelColor=8b7be8) | 1/8 | A shiny parent **and** a Belue Berry. |
 
 The summary row lists the next three egg numbers in each tier, so you know how far ahead to plan.
@@ -93,7 +93,7 @@ rate   = 1/512                            base
 
 Because the outcome depends only on who you are and which number the egg gets, the script replays the same hash locally and looks ahead. The species is the laying parent walked back to its earliest pre-evolution available in the regions you have unlocked, the same way the game does it. The parent and species are still decided this way when an egg is laid; only the shiny result of a linked game moved to the server.
 
-**Planning tip:** Ditto never counts as the laying parent. Pair one shiny Pokémon with Ditto and that Pokémon lays every egg, so every *Shiny parent* number is shiny under the local formula. For a linked game this is a prediction until the server check has shiny matches to back it up.
+**Planning tip:** Since game v0.5.20, only the first Ditto in the saved daycare order is excluded from the laying parents. A second Ditto can lay Ditto eggs, and its shiny status counts toward the parent rate. With just one Ditto and one shiny Pokémon, that Pokémon still lays every egg, so every *Shiny parent* number is shiny under the local formula. Adding or reordering a second Ditto can change which parent the same egg number selects. For a linked game this remains a prediction, not a confirmed server result.
 
 ## Privacy
 
@@ -106,8 +106,8 @@ Because the outcome depends only on who you are and which number the egg gets, t
 
 ## Notes
 
-- **v1.4.1 compatibility update.** Reviewed game v0.5.1922 against v0.5.1921: the local hash, parent/species rules, shiny rates, server-result fields, and local save format remain compatible with v1.4.0. Only the userscript version and verified build gate needed updating; prediction and display logic are unchanged. Local-formula predictions remain separate from saved server results. This compatibility review is not a guarantee against detection or account penalties.
-- **Build guard (since v1.3.5).** At `document-start` in the top frame only, the script uses a `MutationObserver` to wait up to 3 minutes for the actual external main script to be inserted. If the game's own script preload list already names another main script or build, it stops right away. Pages without the game's boot script, such as the privacy page, are skipped silently. It enables only for verified game **v0.5.1922**: `window.BUILD === '01dd294b96'` and `https://pokecatch-online.app/bundle/app.f0f2fa4e23.js` (no query or `?r=01dd294b96`). Until then, it creates no plugin globals, accesses no storage, and shows no UI.
+- **v1.4.2 update for game v0.5.20.** The December 1 announcement calls this release “New features.” Unlike v0.5.1922, it allows a second Ditto to act as a laying parent. The helper now excludes only the first Ditto in saved daycare order, so future species and shiny-parent predictions include the second one. Static comparison found the daycare configuration, hash, species mappings, shiny rates, server-result fields (`so`, `sg`, `sig`, `es`, `esig`), saved egg timestamps, and local save contract otherwise unchanged. Existing eggs still use their saved inputs; local predictions remain separate from server results. This review is not a guarantee against detection or account penalties.
+- **Build guard (since v1.3.5).** At `document-start` in the top frame only, the script uses a `MutationObserver` to wait up to 3 minutes for the actual external main script to be inserted. If the game's own script preload list already names another main script or build, it stops right away. Pages without the game's boot script, such as the privacy page, are skipped silently. It enables only for verified game **v0.5.20**: `window.BUILD === '0971e7400f'` and `https://pokecatch-online.app/bundle/app.f382fb907a.js` (no query or `?r=0971e7400f`). Until then, it creates no plugin globals, accesses no storage, and shows no UI.
 - **Unknown means disabled.** An already-present main script (late injection), missing or mismatched build, unknown script URL, or timeout leaves the helper disabled: no button or panel, only a bilingual console warning explaining why. Refresh after installation; future game builds require a compatible script update, not a manual override. The guard makes no network requests and keeps no version cache.
 - **Metadata check, not content verification.** The guard checks the build and script URL/hash metadata, not the executed response bytes cryptographically. Server-side changes that retain the same filename and `BUILD` cannot be detected.
 - Predictions mirror the verified game's local daycare rules. If an unlinked game does not match them, please [open an issue](https://github.com/SeaL773/pokecatch-egg-stargazing/issues).
