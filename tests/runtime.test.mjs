@@ -10,7 +10,7 @@ function fixture(mons, linked = false, patch = () => {}, stored = {}) {
   patch(save);
   const values = new Map([['gachamon-save-v1', JSON.stringify(save)], ...Object.entries(stored)]);
   if (linked) values.set('pokecatch-cloud-user', 'test');
-  const ctx = vm.createContext({ addEventListener() {}, localStorage: {
+  const ctx = vm.createContext({ addEventListener() {}, console: { warn() {} }, localStorage: {
     getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value),
   } });
   vm.runInContext(core, ctx);
@@ -72,6 +72,14 @@ test('the check log keeps one cap: other trainers go first, and malformed rows a
   assert.equal(Object.keys(log.by['1:2']).length, 21);
   assert.equal(log.by['1:2'].bad, undefined);
   assert.equal(log.by['other:1'].o0, undefined); assert.ok(log.by['other:1'].o11);
+});
+test('server tool warning: read() reports it; shutDown records the flag and undoes the panel once', () => {
+  const g = fixture([{ id: 6 }], false, (s) => { s.toolWarn = { tool: 'X', banAt: '2030-01-01T00:00:00Z' }; });
+  assert.equal(g.run('read().warned'), true);
+  g.run('var undone = 0; cleanups.push(() => undone++); shutDown(); shutDown()');
+  assert.equal(g.run('undone'), 1); assert.equal(g.run('off'), true); assert.ok(g.values.has('seal-pc-off'));
+  const kept = fixture([{ id: 6 }], false, () => {}, { 'seal-pc-off': 'earlier' });
+  kept.run('shutDown()'); assert.equal(kept.values.get('seal-pc-off'), 'earlier');
 });
 test('names: language files are fetched only from the game origin, even when caching fails', async () => {
   const names = source.slice(source.indexOf('  // ---------- Pokémon names,'), source.indexOf('  // ---------- Static sprites'));

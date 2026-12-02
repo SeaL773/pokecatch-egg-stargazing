@@ -2,7 +2,7 @@
 // @name         Egg Stargazing
 // @name:zh-CN   孵蛋观星
 // @namespace    seal.pokecatch.shinyegg
-// @version      1.4.3
+// @version      1.5.0
 // @description  Poke'Catch daycare helper: see which eggs will hatch shiny and what Pokémon is inside. Read-only.
 // @description:zh-CN  Poke'Catch 培育屋助手：提前算出每颗蛋是不是异色、会孵出什么宝可梦。只读，不改存档。
 // @license      MIT
@@ -93,6 +93,8 @@
   'use strict';
   if (window.__eggQuery) return;
   window.__eggQuery = true;
+  // After a server tool warning the script stays off for good: no panel, no timer
+  if (isOff()) { offNotice(); return; }
 
   // ---------- Game data (from the game's PENSION config) ----------
   const SAVE_KEY = 'gachamon-save-v1';
@@ -210,8 +212,31 @@
       parents: mons.filter((m) => canLay(m, breeder)),
       charges: +p.bx || 0,
       isOpen: (id) => { const n = baseId(id); return ranges.some(([a, b]) => n >= a && n <= b); },
+      warned: !!s.toolWarn,
     };
   }
+
+  // ---------- Server tool warning ----------
+  // The server can send a warning that names a tool and sets a ban date; the game keeps it in the save (toolWarn)
+  // and shows a red banner (#tool-warn). What the server bases it on is not visible here. Once any such warning
+  // shows, Egg Stargazing turns off for good in this browser: it stops its timer, removes its panel and records
+  // seal-pc-off, which Catch Compass reads too, so either script turns both off. Uninstalling is left to you.
+  // Function declarations hoist: the startup check calls isOff and offNotice before this section runs.
+  function isOff() { try { return localStorage.getItem('seal-pc-off') != null; } catch { return false; } }
+  function offNotice() {
+    console.warn('[Egg Stargazing] Off for good after a server tool warning. Remove it in your userscript manager. / ' +
+      '收到服务器的违规插件警告后，孵蛋观星已永久停用，请在脚本管理器里删除它。');
+  }
+  const cleanups = [];   // undo the panel and timer; run newest first
+  let off = false;
+  function shutDown() {
+    if (off) return;
+    off = true;
+    try { if (!isOff()) localStorage.setItem('seal-pc-off', new Date().toISOString()); } catch {}
+    while (cleanups.length) { try { cleanups.pop()(); } catch {} }
+    offNotice();
+  }
+
   const parentAt = (st, k) => (st.parents.length ? st.parents[Math.floor(st.roll(k, 1) * st.parents.length)] : null);
   function speciesOf(st, pid) {
     if (LAYS[pid] != null) return LAYS[pid];
@@ -458,6 +483,7 @@
 #eq-panel .eq-bad{color:#ff8a7a;font-weight:600}
 `;
   document.head.appendChild(style);
+  cleanups.push(() => style.remove());
 
   const btn = document.createElement('button');
   btn.id = 'eq-btn';
@@ -542,7 +568,9 @@
 
   let lastHtml = '';
   function render(force) {
+    if (off) return;
     const st = read();
+    if (st?.warned || isOff() || document.getElementById('tool-warn')) { shutDown(); return; }
     const chk = st && checkSamples(st);
     // Only a settled shiny lights the button; an unconfirmed server egg never does
     btn.classList.toggle('eq-has', !!st && st.eggs.some((e) => eggResult(st, e) === true));
@@ -614,10 +642,12 @@ ${checkHTML(chk, st)}`;
   }
 
   function mount() {
+    if (off) return true;
     const app = document.getElementById('app');
     if (!app) return false;
     app.append(btn, panel);
-    setInterval(() => { try { render(false); } catch {} }, 3000);
+    const timer = setInterval(() => { try { render(false); } catch {} }, 3000);
+    cleanups.push(() => { clearInterval(timer); btn.remove(); panel.remove(); removeEventListener('resize', keepOnScreen); });
     loadNames(lang);
     if (store.get(OPEN_KEY) === '1') setOpen(true); else render(false);
     return true;
