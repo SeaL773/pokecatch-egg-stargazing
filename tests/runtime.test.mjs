@@ -10,12 +10,14 @@ function fixture(mons, linked = false, patch = () => {}, stored = {}) {
   patch(save);
   const values = new Map([['gachamon-save-v1', JSON.stringify(save)], ...Object.entries(stored)]);
   if (linked) values.set('pokecatch-cloud-user', 'test');
-  const ctx = vm.createContext({ addEventListener() {}, console: { warn() {} }, localStorage: {
+  const timers = [];
+  const ctx = vm.createContext({ addEventListener() {}, console: { warn() {} }, document: { getElementById: () => null },
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, localStorage: {
     getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value),
   } });
   vm.runInContext(core, ctx);
   // A bounded run turns an endless loop into a failure instead of a hung test
-  return { run: code => vm.runInContext(code, ctx, { timeout: 2000 }), values };
+  return { run: code => vm.runInContext(code, ctx, { timeout: 2000 }), values, timers };
 }
 test('only the first saved Ditto is the breeder; a second Ditto can lay Ditto eggs', () => {
   const g = fixture([{ id: 132, uid: 'first' }, { id: 132, uid: 'second', shiny: true }]);
@@ -73,13 +75,26 @@ test('the check log keeps one cap: other trainers go first, and malformed rows a
   assert.equal(log.by['1:2'].bad, undefined);
   assert.equal(log.by['other:1'].o0, undefined); assert.ok(log.by['other:1'].o11);
 });
-test('server tool warning: read() reports it; shutDown records the flag and undoes the panel once', () => {
+test('server tool warning: work stops immediately; only the static notice waits for cleanup', () => {
   const g = fixture([{ id: 6 }], false, (s) => { s.toolWarn = { tool: 'X', banAt: '2030-01-01T00:00:00Z' }; });
   assert.equal(g.run('read().warned'), true);
-  g.run('var undone = 0; cleanups.push(() => undone++); shutDown(); shutDown()');
+  g.run(`var undone = 0, removed = 0;
+    document.getElementById = id => id === 'seal-pc-off-notice' ? { remove() { removed++; } } : null;
+    cleanups.push(() => undone++); shutDown(); shutDown()`);
   assert.equal(g.run('undone'), 1); assert.equal(g.run('off'), true); assert.ok(g.values.has('seal-pc-off'));
+  assert.equal(g.run('removed'), 0); assert.equal(g.timers.length, 1);
+  assert.ok(g.timers[0].ms >= 120000 && g.timers[0].ms <= 300000);
+  g.timers[0].fn(); assert.equal(g.run('removed'), 1);
   const kept = fixture([{ id: 6 }], false, () => {}, { 'seal-pc-off': 'earlier' });
   kept.run('shutDown()'); assert.equal(kept.values.get('seal-pc-off'), 'earlier');
+});
+test('server tool warning: shares the existing notice deadline with Catch Compass', () => {
+  const g = fixture([{ id: 6 }]);
+  g.run(`var until = Date.now() + 180000, removed = false;
+    document.getElementById = id => id === 'seal-pc-off-notice' ? { dataset: { until: String(until) }, remove() { removed = true; } } : null;
+    shutDown()`);
+  assert.ok(g.timers[0].ms > 175000 && g.timers[0].ms <= 180000);
+  assert.equal(g.run('removed'), false); g.timers[0].fn(); assert.equal(g.run('removed'), true);
 });
 test('names: language files are fetched only from the game origin, even when caching fails', async () => {
   const names = source.slice(source.indexOf('  // ---------- Pokémon names,'), source.indexOf('  // ---------- Static sprites'));

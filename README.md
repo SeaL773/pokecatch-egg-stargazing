@@ -97,7 +97,7 @@ Because the outcome depends only on who you are and which number the egg gets, t
 
 ## Server tool warning
 
-The server can send a warning that names a tool and sets a ban date. The game keeps it in the save and shows a red banner at the top of the page: a forbidden extension was detected, it is overloading the server, and the account is banned automatically after a countdown. As soon as Egg Stargazing sees such a warning, whatever tool it names, it turns itself off for good in this browser: it stops its timer, removes its button and panel, and records `seal-pc-off` in this site's storage. Catch Compass reads the same key, so a warning seen by either script turns both off. From then on both exit at startup without touching the page.
+The server can send a tool warning, kept in the save and shown as a red banner. On detecting either, Egg Stargazing immediately stops its timer, removes its normal UI and records `seal-pc-off`. Catch Compass reads the same key, so either script disables both. Only a static shared notice remains for a random 2–5 minute grace period; both scripts reuse its deadline. At that deadline the notice disappears and Catch Compass, if running, reloads unless its flag failed to persist or another game tab owns the game. No save polling or predictions continue while waiting. Browser timer throttling may postpone cleanup, not restart work. Later starts exit immediately while the flag exists. Random cleanup timing does not hide the script or prevent detection or penalties.
 
 Neither script can uninstall itself; remove them in your userscript manager. Turning off does not undo a warning or a ban, and what the server bases a warning on is not visible from the client.
 
@@ -113,6 +113,7 @@ Neither script can uninstall itself; remove them in your userscript manager. Tur
 
 ## Notes
 
+- **v1.5.1 shutdown grace period.** Work stops immediately on a warning; only a static shared notice remains during a random 2–5 minute wait before cleanup. No continued operation.
 - **v1.5.0 server tool warning.** A server warning naming a tool, in the save or as the game's red banner, turns Egg Stargazing off for good, together with Catch Compass; see [Server tool warning](#server-tool-warning).
 - **v1.4.3 security fixes.** A security review found that crafted save or storage values could reach the panel's markup, and that a huge egg counter could stall it. Ids and egg numbers are now validated, malformed save shapes are skipped, the check log has one total cap, language files are fetched only from the game's own origin, and storage errors no longer interrupt the panel.
 - **Game checks reviewed for v0.5.20.** Every 5 seconds the game checks that its clock and timer functions are native and writes any failure into the save. Every 5 minutes it reports session statistics, cloud requests carry their reason, and the server can send a warning that names a tool and sets a ban date. The script changes none of these. An isolated test recorded no integrity flag and no warning, but the server's criteria are not visible from the client, so this is no guarantee against detection or account penalties.

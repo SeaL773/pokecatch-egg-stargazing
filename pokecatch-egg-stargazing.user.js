@@ -2,7 +2,7 @@
 // @name         Egg Stargazing
 // @name:zh-CN   孵蛋观星
 // @namespace    seal.pokecatch.shinyegg
-// @version      1.5.0
+// @version      1.5.1
 // @description  Poke'Catch daycare helper: see which eggs will hatch shiny and what Pokémon is inside. Read-only.
 // @description:zh-CN  Poke'Catch 培育屋助手：提前算出每颗蛋是不是异色、会孵出什么宝可梦。只读，不改存档。
 // @license      MIT
@@ -219,8 +219,8 @@
   // ---------- Server tool warning ----------
   // The server can send a warning that names a tool and sets a ban date; the game keeps it in the save (toolWarn)
   // and shows a red banner (#tool-warn). What the server bases it on is not visible here. Once any such warning
-  // shows, Egg Stargazing turns off for good in this browser: it stops its timer, removes its panel and records
-  // seal-pc-off, which Catch Compass reads too, so either script turns both off. Uninstalling is left to you.
+  // shows, Egg Stargazing stops work immediately, removes its panel and records seal-pc-off, shared with Catch
+  // Compass. A static notice stays for two to five minutes; no reads or predictions continue during this grace period.
   // Function declarations hoist: the startup check calls isOff and offNotice before this section runs.
   function isOff() { try { return localStorage.getItem('seal-pc-off') != null; } catch { return false; } }
   function offNotice() {
@@ -235,6 +235,20 @@
     try { if (!isOff()) localStorage.setItem('seal-pc-off', new Date().toISOString()); } catch {}
     while (cleanups.length) { try { cleanups.pop()(); } catch {} }
     offNotice();
+    const root = document.getElementById('app');
+    let notice = document.getElementById('seal-pc-off-notice');
+    const now = Date.now(), until = Number(notice?.dataset?.until);
+    const delay = Number.isFinite(until) && until >= now && until <= now + 300000 ? until - now : 120000 + Math.floor(Math.random() * 180001);
+    if (root && !notice) {
+      notice = document.createElement('div');
+      notice.id = 'seal-pc-off-notice';
+      notice.dataset.until = String(now + delay);
+      notice.setAttribute('role', 'status');
+      notice.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:10001;max-width:320px;padding:16px;border:1px solid #9aa3bb;border-radius:12px;background:#1c2030;color:#eef1f8;font:14px/1.5 system-ui';
+      notice.textContent = '收到服务器警告，插件已停用，不再自动操作。请在脚本管理器里卸载。提示将在 2–5 分钟后关闭；若按图索骥正在运行，届时会刷新页面。 / Server warning: helpers disabled, no more automation. Uninstall them in your userscript manager. This notice closes in 2–5 minutes; Catch Compass, if running, will then reload the page.';
+      root.append(notice);
+    }
+    setTimeout(() => notice?.remove(), delay);
   }
 
   const parentAt = (st, k) => (st.parents.length ? st.parents[Math.floor(st.roll(k, 1) * st.parents.length)] : null);
