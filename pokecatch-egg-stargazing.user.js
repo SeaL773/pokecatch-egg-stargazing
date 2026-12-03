@@ -2,7 +2,7 @@
 // @name         Egg Stargazing
 // @name:zh-CN   孵蛋观星
 // @namespace    seal.pokecatch.shinyegg
-// @version      1.5.1
+// @version      1.5.2
 // @description  Poke'Catch daycare helper: see which eggs will hatch shiny and what Pokémon is inside. Read-only.
 // @description:zh-CN  Poke'Catch 培育屋助手：提前算出每颗蛋是不是异色、会孵出什么宝可梦。只读，不改存档。
 // @license      MIT
@@ -23,8 +23,8 @@
   'use strict';
   // Start only when the verified main script is inserted, before it executes.
   // BUILD and URL are deployment identifiers, not a digest of the response bytes.
-  const BUILD = '0971e7400f';
-  const MAIN = 'https://pokecatch-online.app/bundle/app.f382fb907a.js';
+  const BUILD = '451b9f1a63';
+  const MAIN = 'https://pokecatch-online.app/bundle/app.6cf4932077.js';
   const GAME_ORIGIN = 'https://pokecatch-online.app';
   // Covers slow CSS, vendor and language downloads plus boot.js's bounded waits.
   const MAX_WAIT_MS = 180000;
@@ -104,8 +104,10 @@
   const PARENT_OLD = 0.1;   // eggs laid by older game versions
   const BERRY = 2;          // Ditto ate a Belue Berry: rate x2
   const NO_EGG = new Set([137, 233, 474, 442, 479, 47901, 47902, 47903, 47904, 47905, 556]);
+  // v0.5.21 QUEST_EGG exceptions, keyed by the HABITATS quest recorded in adv.gifts.
+  const QUEST_EGG = { 442: 'spiritomb', 479: 'rotom-tv', 47901: 'rotom-heat', 47902: 'rotom-wash', 47903: 'rotom-frost', 47904: 'rotom-fan', 47905: 'rotom-mow' };
   const LAYS = { 490: 489, 489: 489 };
-  const FORM_EGG = { 41201: 41201, 41202: 41202, 41301: 41201, 41302: 41202, 58501: 58501, 58502: 58502, 58503: 58503, 58601: 58501, 58602: 58502, 58603: 58503 };
+  const FORM_EGG = { 41201: 41201, 41202: 41202, 41301: 41201, 41302: 41202, 47901: 47901, 47902: 47902, 47903: 47903, 47904: 47904, 47905: 47905, 58501: 58501, 58502: 58502, 58503: 58503, 58601: 58501, 58602: 58502, 58603: 58503 };
   const REGIONS = { kanto: [1, 151], johto: [152, 251], hoenn: [252, 386], sinnoh: [387, 493], unova: [494, 649] };
   const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
   const LEGEND = new Set([...range(144, 146), 150, 151, ...range(243, 245), ...range(249, 251), ...range(377, 386), ...range(480, 494), ...range(638, 649)]);
@@ -182,8 +184,14 @@
   // Egg #k is shiny when hash(trainer | "egg" | k | 0) < rate; slot 1 of the same hash picks the parent.
   const baseId = (id) => (id >= 10000 ? Math.floor(id / 100) : id);
   const root = (id) => { let k = baseId(id); while (FROM[k]) k = FROM[k]; return k; };
-  const canLay = (m, breeder) => m !== breeder && !m.noEgg && !NO_EGG.has(m.id) && !NO_EGG.has(root(m.id)) &&
-    (!LEGEND.has(root(m.id)) || LAYS[m.id] != null);
+  function canLay(m, breeder, gifts) {
+    if (m === breeder || m.noEgg) return false;
+    const blocked = NO_EGG.has(m.id) || NO_EGG.has(root(m.id));
+    // Quest eligibility uses the base-form root, independently of FORM_EGG's laid species.
+    // A Rotom appliance needs both its own quest and the base Rotom quest, not just ownership.
+    const questReady = QUEST_EGG[m.id] && gifts?.[QUEST_EGG[m.id]] && gifts?.[QUEST_EGG[baseId(m.id)]];
+    return (!blocked || !!questReady) && (!LEGEND.has(root(m.id)) || LAYS[m.id] != null);
+  }
 
   // Since v0.5.192 a game linked to an account asks the server for the shiny result of a numbered egg.
   // These are the game's own account keys; the script only checks whether they exist.
@@ -209,7 +217,7 @@
       eggs,
       roll: (k, slot = 0) => hash01(`${me}|egg|${k}|${slot}`),
       next: count(p.laid) ?? count((+s.stats?.hatched || 0) + laid.length) ?? 0,
-      parents: mons.filter((m) => canLay(m, breeder)),
+      parents: mons.filter((m) => canLay(m, breeder, s.adv?.gifts)),
       charges: +p.bx || 0,
       isOpen: (id) => { const n = baseId(id); return ranges.some(([a, b]) => n >= a && n <= b); },
       warned: !!s.toolWarn,

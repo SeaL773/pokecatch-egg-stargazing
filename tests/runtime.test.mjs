@@ -37,6 +37,56 @@ test('a lone Ditto, noEgg and prohibited species cannot become a parent', () => 
   const g = fixture([{ id: 132, uid: 'first' }, { id: 132, uid: 'blocked', noEgg: true }, { id: 137, uid: 'porygon' }]);
   assert.deepEqual(Array.from(g.run('read().parents')), []);
 });
+test('quest parents require the saved quest reward, not dex ownership or shiny status', () => {
+  const mons = [{ id: 132 }, { id: 442, shiny: true }, { id: 479, shiny: true }];
+  for (const gifts of [undefined, {}, { spiritomb: 0, 'rotom-tv': 0 }]) {
+    const g = fixture(mons, false, s => { s.adv = { gifts }; s.dex = { 442: 1, 479: 1 }; });
+    assert.deepEqual(Array.from(g.run('read().parents')), []);
+  }
+  for (const shiny of [false, true]) {
+    const g = fixture([{ id: 132 }, { id: 442, shiny }, { id: 479, shiny }], false, s => {
+      s.adv = { gifts: { spiritomb: 1, 'rotom-tv': 1 } };
+    });
+    assert.deepEqual(Array.from(g.run('read().parents'), m => m.id), [442, 479]);
+  }
+});
+test('each Rotom appliance needs its own quest and the base Rotom quest, and preserves its egg form', () => {
+  const quests = ['rotom-heat', 'rotom-wash', 'rotom-frost', 'rotom-fan', 'rotom-mow'];
+  for (const [i, quest] of quests.entries()) {
+    const id = 47901 + i;
+    for (const gifts of [{}, { [quest]: 1 }, { 'rotom-tv': 1 }, { 'rotom-tv': 1, [quest]: 1 }]) {
+      const g = fixture([{ id: 132 }, { id, shiny: true }], false, s => { s.adv = { gifts }; });
+      assert.equal(g.run('read().parents.length'), gifts[quest] && gifts['rotom-tv'] ? 1 : 0);
+      assert.equal(g.run(`speciesOf(read(), ${id})`), id);
+    }
+  }
+});
+test('quest completion never overrides an individual noEgg or unrelated species restrictions', () => {
+  const g = fixture([{ id: 132 }, { id: 442, noEgg: true }, { id: 47901, noEgg: true },
+    ...[137, 233, 474, 556, 150].map(id => ({ id }))], false, s => {
+    s.adv = { gifts: { spiritomb: 1, 'rotom-tv': 1, 'rotom-heat': 1 } };
+  });
+  assert.deepEqual(Array.from(g.run('read().parents')), []);
+});
+test('new quest parents change future parent slots and shiny rates, not existing egg inputs or samples', () => {
+  const g = fixture([{ id: 132 }, { id: 6 }, { id: 442, shiny: true }], true, s => {
+    s.adv = { gifts: { spiritomb: 1 } };
+    s.mons = [{ uid: 'hatched', id: 442, ek: 5, esp: 2, ebx: 1, es: 0, shiny: true }];
+  });
+  const before = g.values.get('gachamon-save-v1');
+  g.run('var st = read(); st.roll = (k, slot) => slot ? .75 : .1');
+  assert.deepEqual(Array.from(g.run('st.parents'), m => m.id), [6, 442]);
+  assert.equal(g.run('parentAt(st, 5).id'), 442);
+  assert.equal(g.run('speciesOf(st, parentAt(st, 5).id)'), 442);
+  assert.equal(g.run('willBeShiny(st, 5)'), true);
+  assert.equal(g.run('willBeShiny(st, 6)'), false);
+  assert.equal(g.run('formulaShiny(st, { k: 5 })'), false);
+  assert.equal(g.run('eggResult(st, { k: 5, sp: 2, bx: 1 })'), null);
+  assert.equal(g.run('eggResult(st, { k: 5, sp: 2, bx: 1, so: 0 })'), false);
+  assert.equal(g.run('checkSamples(st).diff.length'), 0);
+  assert.equal(g.run('checkSamples(st).n'), 1);
+  assert.equal(g.values.get('gachamon-save-v1'), before);
+});
 test('server results still override local predictions and linked unsettled eggs stay unknown', () => {
   const g = fixture([{ id: 132 }, { id: 132, shiny: true }], true);
   g.run('var st = read(); st.roll = () => 0');
