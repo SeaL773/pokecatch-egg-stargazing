@@ -162,3 +162,67 @@ test('names: language files are fetched only from the game origin, even when cac
     assert.equal(vm.runInContext('names.en?.(25)', ctx), fetches ? 'Pikachu' : undefined);
   }
 });
+
+// The whole script on a fake page: the build guard sees the verified main script inserted, then start() runs a task later
+const MAIN = 'https://pokecatch-online.app/bundle/app.6cf4932077.js';
+function page() {
+  const el = (tag) => {
+    const cls = new Set();
+    const e = { tagName: tag.toUpperCase(), style: {}, dataset: {}, children: [], parent: null,
+      classList: { toggle: (c, on = !cls.has(c)) => (on ? cls.add(c) : cls.delete(c), on), contains: c => cls.has(c) },
+      append: (...nodes) => nodes.forEach((n) => { n.parent = e; e.children.push(n); }),
+      appendChild: (n) => (e.append(n), n),
+      remove: () => { if (e.parent) e.parent.children.splice(e.parent.children.indexOf(e), 1); e.parent = null; },
+      querySelector: () => el('div'), querySelectorAll: () => [], addEventListener() {}, setAttribute() {} };
+    return e;
+  };
+  const app = el('div'), head = el('head'), timers = [], observers = [], infos = [], warns = [], writes = [];
+  const values = new Map([['gachamon-save-v1', JSON.stringify({ trainer: { since: 1, id: 2 }, pension: { mons: [], laid: 5 } })]]);
+  let intervals = 0;
+  const ctx = vm.createContext({
+    URL, location: { origin: 'https://pokecatch-online.app', href: 'https://pokecatch-online.app/' }, navigator: { language: 'en' },
+    console: { info: (m) => infos.push(m), warn: (m) => warns.push(m) },
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
+    setInterval: () => ++intervals, clearInterval() {}, addEventListener() {}, removeEventListener() {},
+    MutationObserver: class { constructor(cb) { this.cb = cb; observers.push(this); } observe() {} disconnect() {} },
+    localStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => { writes.push(key); values.set(key, value); } },
+    document: { scripts: [], readyState: 'loading', addEventListener() {}, querySelector: () => null, querySelectorAll: () => [],
+      getElementById: id => (id === 'app' ? app : null), createElement: el, head, body: el('body') },
+  });
+  ctx.window = ctx;
+  ctx.BUILD = '451b9f1a63';
+  vm.runInContext(source, ctx);
+  return {
+    ctx, app, head, infos, warns, writes, intervals: () => intervals,
+    insertMain: () => observers[0].cb([{ type: 'childList', addedNodes: [{ nodeType: 1, tagName: 'SCRIPT', src: MAIN, isConnected: true, querySelectorAll: () => [] }] }]),
+    // Runs due timers, not the 3-minute guard deadline
+    tick: () => { for (const t of timers.splice(0).filter(t => !(t.ms > 0))) t.fn(); },
+    pcTools: () => { ctx.__pcTools = '3.0.0'; ctx.__eggQuery = true; },
+  };
+}
+function assertStoodDown(p) {
+  assert.equal(p.app.children.length, 0); assert.equal(p.head.children.length, 0);
+  assert.equal(p.intervals(), 0); assert.deepEqual(p.writes, []); assert.deepEqual(p.warns, []);
+  assert.equal(p.infos.length, 1); assert.match(p.infos[0], /PokeCatch/);
+}
+test('PokeCatch Tools starting first: Egg Stargazing mounts nothing and logs one notice', () => {
+  const p = page();
+  p.pcTools();
+  p.insertMain(); p.tick(); p.tick();
+  assertStoodDown(p);
+});
+test('Egg Stargazing starting first: it waits a task, sees PokeCatch Tools and mounts nothing', () => {
+  const p = page();
+  p.insertMain();
+  assert.equal(p.app.children.length, 0);   // start() is deferred, not run inside the observer callback
+  p.pcTools();
+  p.tick(); p.tick();
+  assertStoodDown(p);
+});
+test('without PokeCatch Tools the panel still mounts', () => {
+  const p = page();
+  p.insertMain(); p.tick();
+  assert.deepEqual(p.app.children.map(e => e.id), ['eq-btn', 'eq-panel']);
+  assert.equal(p.head.children.length, 1); assert.equal(p.intervals(), 1);
+  assert.equal(p.ctx.__eggQuery, true); assert.deepEqual(p.infos, []); assert.deepEqual(p.warns, []);
+});

@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> 孵蛋观星已并入 **PokeCatch 工具箱**（PokeCatch Tools，原按图索骥 / Catch Compass），作为其中的「孵蛋」页：[仓库](https://github.com/SeaL773/pokecatch-catch-compass) · [安装](https://raw.githubusercontent.com/SeaL773/pokecatch-catch-compass/main/pokecatch-catch-compass.user.js)。装好后请卸载孵蛋观星。本仓库保留给已安装的用户；页面上有 PokeCatch 工具箱在运行时，孵蛋观星会自动停用。
+
 <div align="center">
 
 <img src="https://pokecatch-online.app/assets/items/mystery-egg.png" width="88" alt="神秘蛋">
@@ -115,6 +118,7 @@ rate   = 1/512                            基础概率
 
 ## 说明
 
+- **v1.6.0 并入 PokeCatch 工具箱。** 页面上有 PokeCatch 工具箱在运行时，孵蛋观星不显示任何内容、不启动定时器、不写存储，只在控制台输出一行提示可以卸载。判断在主脚本插入后等一个任务再做，两个脚本谁先启动都一样。没有 PokeCatch 工具箱时行为不变。
 - **v1.5.2 适配游戏 v0.5.21。** 本次核对构建为 `451b9f1a63`，主脚本为 `app.6cf4932077.js`。游戏新增 `PENSION.QUEST_EGG`，检查 `adv.gifts` 中父母自身及基础种类对应的任务奖励，允许符合条件的花岩怪和洛托姆参与繁殖。此外，`FORMS.eggOf` 现在让家电洛托姆生下的蛋保留对应形态。插件前瞻预测已同步任务资格和蛋形态两项规则。第一只百变怪规则、个体 `noEgg`、多边兽家族限制、幼年/家族种类映射、开放地区规则、确定性蛋哈希、概率与莓果次数均未变。联机蛋仍读取 `so`/`sg`/`sig`，孵化样本仍使用 `ek`/`esp`/`ebx`/`es`/`esig`；`#app` 挂载点及 `toolWarn`/`#tool-warn` 告警来源未变。发现警告仍立即停止工作，仅保留共用的 2–5 分钟静态提示。本次仅核对客户端兼容性，不证明服务器沿用本地异色公式，也不保证免于检测或处罚。
 - **v1.5.1 关停等待。** 警告触发后立即停止工作，只留共用静态提示，随机等 2–5 分钟后清理；等待期间不继续运行。
 - **v1.5.0 服务器违规插件警告。** 存档里或游戏红色横幅上出现点名某个工具的服务器警告时，孵蛋观星和按图索骥一起永久停用，见[服务器违规插件警告](#服务器违规插件警告)。

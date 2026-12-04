@@ -2,7 +2,7 @@
 // @name         Egg Stargazing
 // @name:zh-CN   孵蛋观星
 // @namespace    seal.pokecatch.shinyegg
-// @version      1.5.2
+// @version      1.6.0
 // @description  Poke'Catch daycare helper: see which eggs will hatch shiny and what Pokémon is inside. Read-only.
 // @description:zh-CN  Poke'Catch 培育屋助手：提前算出每颗蛋是不是异色、会孵出什么宝可梦。只读，不改存档。
 // @license      MIT
@@ -21,7 +21,7 @@
 
 (function runOnVerifiedBuild(start) {
   'use strict';
-  // Start only when the verified main script is inserted, before it executes.
+  // Decide when the verified main script is inserted, before it executes; start() itself runs one task later.
   // BUILD and URL are deployment identifiers, not a digest of the response bytes.
   const BUILD = '451b9f1a63';
   const MAIN = 'https://pokecatch-online.app/bundle/app.6cf4932077.js';
@@ -51,7 +51,9 @@
     settled = true;
     if (observer) observer.disconnect();
     clearTimeout(deadline);
-    if (allowed) start(); else if (!quiet) warn();
+    // PokeCatch Tools uses the same guard and starts synchronously in its own observer callback. Callbacks for
+    // one insertion all run in the same microtask checkpoint, so a task later it has started whatever the install order.
+    if (allowed) setTimeout(start); else if (!quiet) warn();
   };
   // Pages without the game's boot script (such as /privacy) are not the game: stop quietly.
   const checkGamePage = () => {
@@ -91,6 +93,12 @@
   else checkGamePage();
 })(function () {
   'use strict';
+  // Merged into PokeCatch Tools (its Eggs tab). PokeCatch Tools also sets __eggQuery, so check it first.
+  if (window.__pcTools) {
+    console.info('[Egg Stargazing / 孵蛋观星] 已并入 PokeCatch 工具箱（原按图索骥），本脚本不再运行，可在脚本管理器里卸载。' +
+      'Merged into PokeCatch Tools (formerly Catch Compass); this script stands down and can be uninstalled.');
+    return;
+  }
   if (window.__eggQuery) return;
   window.__eggQuery = true;
   // After a server tool warning the script stays off for good: no panel, no timer

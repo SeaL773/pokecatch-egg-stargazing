@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> Egg Stargazing is now part of **PokeCatch Tools** (PokeCatch 工具箱, formerly Catch Compass / 按图索骥) as its Eggs tab: [repository](https://github.com/SeaL773/pokecatch-catch-compass) · [install](https://raw.githubusercontent.com/SeaL773/pokecatch-catch-compass/main/pokecatch-catch-compass.user.js). After installing it, uninstall Egg Stargazing. This repository stays for existing installs; when PokeCatch Tools runs on the page, Egg Stargazing stands down by itself.
+
 <div align="center">
 
 <img src="https://pokecatch-online.app/assets/items/mystery-egg.png" width="88" alt="Mystery Egg">
@@ -115,6 +118,7 @@ Neither script can uninstall itself; remove them in your userscript manager. Tur
 
 ## Notes
 
+- **v1.6.0 merged into PokeCatch Tools.** When PokeCatch Tools runs on the page, Egg Stargazing shows nothing, starts no timer, writes no storage and logs one console line saying it can be uninstalled. The decision waits one task after the main script is inserted, so either install order works. Without PokeCatch Tools nothing changes.
 - **v1.5.2 update for game v0.5.21.** The reviewed build is `451b9f1a63`, main `app.6cf4932077.js`. The game adds `PENSION.QUEST_EGG` exceptions for Spiritomb and Rotom, checking the parent's own quest and its base species quest in `adv.gifts`. Separately, `FORMS.eggOf` now preserves each appliance Rotom's form in its egg. The helper now mirrors both the quest eligibility and egg-form rules in future predictions. The first-Ditto rule, individual `noEgg`, Porygon-family restrictions, baby/family species mappings, open-region rules, deterministic egg hash, rates and berry charges remain unchanged. Server confirmation still uses `so`/`sg`/`sig`; hatched samples still use `ek`/`esp`/`ebx`/`es`/`esig`. The `#app` mount and `toolWarn`/`#tool-warn` shutdown sources are unchanged. Warnings still stop work immediately and retain only the shared static 2–5 minute notice. This is a client compatibility review, not proof of the server's shiny rule or protection from detection or penalties.
 - **v1.5.1 shutdown grace period.** Work stops immediately on a warning; only a static shared notice remains during a random 2–5 minute wait before cleanup. No continued operation.
 - **v1.5.0 server tool warning.** A server warning naming a tool, in the save or as the game's red banner, turns Egg Stargazing off for good, together with Catch Compass; see [Server tool warning](#server-tool-warning).
